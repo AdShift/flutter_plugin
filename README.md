@@ -49,7 +49,7 @@ Each plugin release pins exact native SDK versions and brings them with it. Do n
 
 | Plugin | Android SDK | iOS SDK |
 |---|---|---|
-| 2.0.x | `com.adshift:android-sdk:4.2.0` | `AdshiftSDK 3.1.0` |
+| 2.0.x | `com.adshift:android-sdk:4.2.0` | `AdshiftSDK 3.1.1` |
 
 ---
 
@@ -778,7 +778,7 @@ void main() {
 
 ## Upgrading from 1.x
 
-2.0.0 is built on Android SDK 4.2.0 and iOS SDK 3.1.0 and is not source-compatible with 1.x. The changes that matter:
+2.0.x is built on Android SDK 4.2.0 and iOS SDK 3.1.1 and is not source-compatible with 1.x. The changes that matter:
 
 - **New names.** `AdshiftFlutterSdk.instance` is now `Adshift.instance`, `onDeepLinkReceived` is `onDeepLink`, and `isStarted` is a getter.
 - **Results instead of exceptions.** Nothing throws. `start()` and the tracking calls return a result, the other calls return nothing (drop their `await`), and every other problem goes to `onError`. Do not await `start()` before the first frame. See [Results Instead of Exceptions](#results-instead-of-exceptions).

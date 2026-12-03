@@ -9,9 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 | Plugin | Android SDK | iOS SDK |
 |---|---|---|
+| 2.0.1 | 4.2.0 | 3.1.1 |
 | 2.0.0 | 4.2.0 | 3.1.0 |
 | 1.0.1 | 2.0.3 | 1.x |
 | 1.0.0 | 2.0.3 | 1.x |
+
+## [2.0.1] - 2026-12-04
+
+### Fixed
+- iOS: an app built with Xcode 26.4 or newer could stop at launch ("freed pointer was not the last allocation") once `start()` ran. The plugin now brings iOS SDK 3.1.1, which fixes it. Nothing changes in your app.
 
 ## [2.0.0] - 2026-11-25
 

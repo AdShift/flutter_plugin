@@ -5,4 +5,4 @@
 const String androidSdkVersion = '4.2.0';
 
 /// Version of the AdShift iOS SDK.
-const String iosSdkVersion = '3.1.0';
+const String iosSdkVersion = '3.1.1';
