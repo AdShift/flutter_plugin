@@ -266,7 +266,7 @@ All four arguments are required. A blank one, or a negative revenue, answers `IN
 |---|---|
 | E-commerce | `addToCart`, `addToWishList`, `addPaymentInfo`, `initiatedCheckout`, `purchase`, `contentView`, `listView`, `search` |
 | User lifecycle | `completeRegistration`, `login`, `tutorialCompletion`, `subscribe`, `startTrial` |
-| Gaming | `levelAchieved`, `achievementUnlocked`, `spentCredit` |
+| Gaming | `levelAchieved`, `achievementUnlocked`, `spentCredits` |
 | Engagement | `rate`, `share`, `invite`, `reEngage`, `update`, `openedFromPushNotification` |
 | Travel | `travelBooking` |
 | Ads | `adClick`, `adView`, `adRevenue` |
