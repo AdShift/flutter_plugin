@@ -341,6 +341,12 @@ void main() {
       expect(AdshiftEventType.adRevenue, 'as_ad_revenue');
     });
 
+    test('spentCredit is a deprecated alias of spentCredits', () {
+      expect(AdshiftEventType.spentCredits, 'as_spent_credits');
+      // ignore: deprecated_member_use_from_same_package
+      expect(AdshiftEventType.spentCredit, AdshiftEventType.spentCredits);
+    });
+
     test('the 14 mediation networks', () {
       expect(
         {

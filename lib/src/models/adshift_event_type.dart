@@ -47,7 +47,11 @@ abstract final class AdshiftEventType {
   static const String achievementUnlocked = 'as_achievement_unlocked';
 
   /// In-app credits were spent.
-  static const String spentCredit = 'as_spent_credits';
+  static const String spentCredits = 'as_spent_credits';
+
+  /// Old name of [spentCredits], with the same value.
+  @Deprecated('Use spentCredits')
+  static const String spentCredit = spentCredits;
 
   /// The app or a piece of content was rated.
   static const String rate = 'as_rate';
@@ -110,7 +114,7 @@ abstract final class AdshiftEventType {
     startTrial,
     levelAchieved,
     achievementUnlocked,
-    spentCredit,
+    spentCredits,
     rate,
     share,
     invite,
