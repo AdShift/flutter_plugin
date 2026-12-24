@@ -161,6 +161,7 @@ abstract class AdshiftHostApi {
   void stop();
 
   void setCustomerUserId(String userId);
+  void setPartnerUserId(String partner, String? userId);
   void setDebugEnabled(bool enabled);
   void setAppOpenDebounceMs(int ms);
   void setBrandedDomains(List<String> domains);

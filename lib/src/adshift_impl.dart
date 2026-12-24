@@ -37,6 +37,9 @@ typedef _PlatformCall = Future<ErrorMessage?> Function();
 /// path.
 final class _PendingSettings {
   String? customerUserId;
+
+  /// By partner, the last ID given; null removes that partner's ID.
+  final Map<String, String?> partnerUserIds = {};
   bool? debugEnabled;
   int? appOpenDebounceMs;
   List<String>? brandedDomains;
@@ -215,6 +218,7 @@ final class AdshiftImpl implements Adshift {
   /// The settings that have no config option, in a fixed order.
   void _applySettings(_PendingSettings settings) {
     if (settings.customerUserId case final userId?) setCustomerUserId(userId);
+    settings.partnerUserIds.forEach(setPartnerUserId);
     if (settings.oaid case final oaid?) setOaidData(oaid);
     if (settings.consent case final consent?) setConsentData(consent);
     if (settings.tcfEnabled case final enabled?) {
@@ -357,6 +361,18 @@ final class AdshiftImpl implements Adshift {
     _set(
       (pending) => pending.customerUserId = userId,
       () => _host.setCustomerUserId(userId),
+    );
+  }
+
+  @override
+  void setPartnerUserId(String partner, String? userId) {
+    final name = partner.trim();
+    if (name.isEmpty) {
+      return _reportInvalid('AdShift SDK: partner must be a non-empty string');
+    }
+    _set(
+      (pending) => pending.partnerUserIds[name] = userId,
+      () => _host.setPartnerUserId(name, userId),
     );
   }
 

@@ -599,6 +599,7 @@ These calls return nothing. A value that fails validation (a blank string, a neg
 | Call | What it does |
 |---|---|
 | `setCustomerUserId(String userId)` | Sets your own user id; see [Identity](#identity) |
+| `setPartnerUserId(String partner, String? userId)` | Passes the ID a partner's SDK gives the user; see [Partner user IDs](#partner-user-ids) |
 | `setDebugEnabled(bool enabled)` | Turns verbose SDK logging on or off |
 | `setAppOpenDebounceMs(int ms)` | Sets the debounce for automatic `app_open` events, in milliseconds |
 | `setBrandedDomains(List<String> domains)` | Sets your own link domains. Call it before `initialize()`, or use `brandedDomains` in the config: set later, they do not apply to the link that opened the app |
@@ -612,6 +613,16 @@ These calls return nothing. A value that fails validation (a blank string, a neg
 
 - **`setCustomerUserId(userId)`** — your own user id. May be called at any time; call it before `start()` to have it on the install. Set it on every launch.
 - **`getAdShiftDeviceId()`** → `Future<String?>` — the AdShift id of this device, for connecting other tools to AdShift. `null` before `initialize()`. Consent does not affect it.
+
+### Partner user IDs
+
+Some partner integrations need the ID their own SDK gives the user. If a partner's integration page asks for it, pass it with the partner name given there:
+
+```dart
+Adshift.instance.setPartnerUserId('partner_name', partnerUserId);
+```
+
+Call it on every launch, as soon as you have the ID, before or after `start()`; do not delay `start()` for it. Pass the ID again when it changes, for example after another user signs in. The SDK keeps the last one between launches; pass `null` to remove it from later events. An empty ID removes it too, so make the call once you have the ID.
 
 ---
 
@@ -717,7 +728,7 @@ Both stores ask the publisher to declare what the app collects, and that include
 
 | Your call | Apple App Privacy | Google Play Data safety |
 | --- | --- | --- |
-| `setCustomerUserId` | Identifiers → User ID | Personal info → User IDs |
+| `setCustomerUserId`, `setPartnerUserId` | Identifiers → User ID | Personal info → User IDs |
 | `trackPurchase` | Purchases → Purchase History | Financial info → Purchase history |
 | `logAdRevenue` | Usage Data → Advertising Data | App activity → Other actions |
 | `trackEvent` with your own parameters | depends on what you put in them | depends on what you put in them |
@@ -807,7 +818,7 @@ void main() {
 - **A session is recorded when the app comes on screen, not at `start()`.** A launch in the background records none, so sessions, active users and retention can go down for an app that often starts in the background. An app that goes on working after the user has left the screen can report a session itself with [`logSession()`](#sessions-and-logsession).
 - **`trackEvent('app_open')` is a session now**, with the interval of `appOpenDebounceMs`; in 2.x the call was refused. `app_install` is still refused.
 - **A link that is not a RightLink link is sent to AdShift** when it opens the app, without the values of password and token parameters. If your store privacy answers say that such links do not leave the device, update them; see [Store Privacy Declarations](#store-privacy-declarations).
-- **A class of your own that implements `Adshift`** needs the new `logSession()`. `AdshiftFake` has it.
+- **A class of your own that implements `Adshift`** needs the new `logSession()` and `setPartnerUserId()`. `AdshiftFake` has both.
 
 The [changelog](CHANGELOG.md) lists every change.
 

@@ -62,6 +62,13 @@ abstract interface class Adshift {
   /// [initialize]. Set it on every launch.
   void setCustomerUserId(String userId);
 
+  /// Passes the ID a partner's SDK gives the user, for a partner integration
+  /// that asks for it, under the [partner] name its page gives. Call it on
+  /// every launch, as soon as you have the ID, before or after [start], and
+  /// again when the ID changes. A null or empty [userId] removes the
+  /// partner's ID from later events.
+  void setPartnerUserId(String partner, String? userId);
+
   /// Turns verbose SDK logging on or off.
   void setDebugEnabled(bool enabled);
 

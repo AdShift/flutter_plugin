@@ -860,6 +860,7 @@ protocol AdshiftHostApi {
   func start() async throws -> StartMessage
   func stop() throws
   func setCustomerUserId(userId: String) throws
+  func setPartnerUserId(partner: String, userId: String?) throws
   func setDebugEnabled(enabled: Bool) throws
   func setAppOpenDebounceMs(ms: Int64) throws
   func setBrandedDomains(domains: [String]) throws
@@ -947,6 +948,22 @@ class AdshiftHostApiSetup {
       }
     } else {
       setCustomerUserIdChannel.setMessageHandler(nil)
+    }
+    let setPartnerUserIdChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.adshift_flutter_sdk.AdshiftHostApi.setPartnerUserId\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      setPartnerUserIdChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let partnerArg = args[0] as! String
+        let userIdArg: String? = nilOrValue(args[1])
+        do {
+          try api.setPartnerUserId(partner: partnerArg, userId: userIdArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      setPartnerUserIdChannel.setMessageHandler(nil)
     }
     let setDebugEnabledChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.adshift_flutter_sdk.AdshiftHostApi.setDebugEnabled\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {

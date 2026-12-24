@@ -939,6 +939,25 @@ class AdshiftHostApi {
     );
   }
 
+  Future<void> setPartnerUserId(String partner, String? userId) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.adshift_flutter_sdk.AdshiftHostApi.setPartnerUserId$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[partner, userId],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+  }
+
   Future<void> setDebugEnabled(bool enabled) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.adshift_flutter_sdk.AdshiftHostApi.setDebugEnabled$pigeonVar_messageChannelSuffix';

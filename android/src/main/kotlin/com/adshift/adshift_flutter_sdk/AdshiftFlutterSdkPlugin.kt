@@ -191,6 +191,11 @@ class AdshiftFlutterSdkPlugin :
         AdShiftLib.setCustomerUserId(userId)
     }
 
+    /** A null or empty [userId] removes the partner's ID. */
+    override fun setPartnerUserId(partner: String, userId: String?) = queued("setPartnerUserId") {
+        AdShiftLib.setPartnerUserId(partner, userId)
+    }
+
     override fun setDebugEnabled(enabled: Boolean) = queued("setDebugEnabled") {
         AdShiftLib.setDebugLog(enabled)
     }

@@ -901,6 +901,7 @@ interface AdshiftHostApi {
   suspend fun start(): StartMessage
   fun stop()
   fun setCustomerUserId(userId: String)
+  fun setPartnerUserId(partner: String, userId: String?)
   fun setDebugEnabled(enabled: Boolean)
   fun setAppOpenDebounceMs(ms: Long)
   fun setBrandedDomains(domains: List<String>)
@@ -991,6 +992,25 @@ interface AdshiftHostApi {
             val userIdArg = args[0] as String
             val wrapped: List<Any?> = try {
               api.setCustomerUserId(userIdArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              MessagesPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.adshift_flutter_sdk.AdshiftHostApi.setPartnerUserId$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val partnerArg = args[0] as String
+            val userIdArg = args[1] as String?
+            val wrapped: List<Any?> = try {
+              api.setPartnerUserId(partnerArg, userIdArg)
               listOf(null)
             } catch (exception: Throwable) {
               MessagesPigeonUtils.wrapError(exception)

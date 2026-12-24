@@ -121,6 +121,7 @@ void main() {
     fake
       ..initialize(config)
       ..setCustomerUserId('user-1')
+      ..setPartnerUserId('partner_name', 'id-1')
       ..setDebugEnabled(true)
       ..setAppOpenDebounceMs(5000)
       ..setBrandedDomains(['links.example.com'])
@@ -161,6 +162,7 @@ void main() {
       {
         'initialize': {'config': config},
         'setCustomerUserId': {'userId': 'user-1'},
+        'setPartnerUserId': {'partner': 'partner_name', 'userId': 'id-1'},
         'setDebugEnabled': {'enabled': true},
         'setAppOpenDebounceMs': {'ms': 5000},
         'setBrandedDomains': {
@@ -211,9 +213,9 @@ void main() {
     expect(fake.calls.map((call) => call.method).take(3), [
       'initialize',
       'setCustomerUserId',
-      'setDebugEnabled',
+      'setPartnerUserId',
     ]);
-    expect(fake.calls, hasLength(25));
+    expect(fake.calls, hasLength(26));
     expect('${fake.calls.last}', 'AdshiftFakeCall(stop, {})');
   });
 

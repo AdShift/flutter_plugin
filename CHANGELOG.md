@@ -21,6 +21,7 @@ On Android SDK 5.0.0 and iOS SDK 4.0.0. An ordinary app needs no code change. Se
 
 ### Added
 - `Adshift.instance.logSession()`: records a session your app reports itself, for an app that goes on working after the user has left the screen. `AdshiftFake` records the call. A class of your own that implements `Adshift` needs the new member.
+- `Adshift.instance.setPartnerUserId(partner, userId)`: passes the ID a partner's SDK gives the user, for integrations that ask for it. `AdshiftFake` records the call, and a class of your own that implements `Adshift` needs this member too.
 - `AdshiftFake.emitError()`: reports an error to the `onError` of the config under test, for example a rejected API key.
 - `AdshiftEventType.spentCredits`. `spentCredit` still works and is deprecated.
 

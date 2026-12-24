@@ -142,6 +142,11 @@ public final class AdshiftFlutterSdkPlugin: NSObject, @preconcurrency FlutterPlu
     sdk?.setCustomerUserId(userId)
   }
 
+  /// A `nil` or empty `userId` removes the partner's ID.
+  func setPartnerUserId(partner: String, userId: String?) {
+    sdk?.setPartnerUserId(partner: partner, userId: userId)
+  }
+
   func setDebugEnabled(enabled: Bool) {
     sdk?.isDebug = enabled
   }

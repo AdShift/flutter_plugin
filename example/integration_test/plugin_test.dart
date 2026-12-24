@@ -26,6 +26,9 @@ void main() {
         ),
       );
       adshift.setCustomerUserId('user-1');
+      // Kept by the SDK between launches, so it is removed again.
+      adshift.setPartnerUserId('partner_name', 'partner-user-1');
+      adshift.setPartnerUserId('partner_name', null);
       adshift.setConsentData(
         const AdshiftConsent.forGDPRUser(
           hasConsentForDataUsage: true,

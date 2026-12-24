@@ -185,6 +185,7 @@ class FakeSdk {
         every { AdShiftLib.stop() } answers { calls += "stop" }
         every { AdShiftLib.logSession() } answers { calls += "logSession" }
         every { AdShiftLib.setCustomerUserId(any()) } answers { calls += "setCustomerUserId" }
+        every { AdShiftLib.setPartnerUserId(any(), any()) } answers { calls += "setPartnerUserId" }
         every { AdShiftLib.setOaidData(any()) } answers { calls += "setOaidData" }
         every { AdShiftLib.setConsentData(any()) } answers { calls += "setConsentData" }
         every { AdShiftLib.enableTCFDataCollection(any()) } answers { calls += "enableTCFDataCollection" }

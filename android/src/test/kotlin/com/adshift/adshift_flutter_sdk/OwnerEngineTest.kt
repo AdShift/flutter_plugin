@@ -33,6 +33,7 @@ class OwnerEngineTest : BridgeTest() {
         background.stop()
         background.logSession()
         background.setCustomerUserId("user-1")
+        background.setPartnerUserId("partner_a", "id-1")
         background.setDebugEnabled(true)
         background.setAppOpenDebounceMs(1_000)
         background.setBrandedDomains(listOf(BRANDED_DOMAIN))

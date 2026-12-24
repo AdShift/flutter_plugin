@@ -883,6 +883,69 @@ void main() {
       ]);
     });
 
+    test('keep the last ID of each partner set before initialize, a removal '
+        'too, and pass them on before start()', () async {
+      final h = Harness();
+
+      h.adshift
+        ..setPartnerUserId('partner_a', 'id-1')
+        ..setPartnerUserId('partner_b', 'id-2')
+        ..setPartnerUserId(' partner_a ', 'id-3')
+        ..setPartnerUserId('partner_b', null)
+        ..setPartnerUserId('partner_c', '');
+      expect(h.host.calls, isEmpty);
+
+      await h.initialize();
+      await h.adshift.start();
+
+      expect(h.host.argumentsOf('setPartnerUserId'), [
+        ['partner_a', 'id-3'],
+        ['partner_b', null],
+        ['partner_c', ''],
+      ]);
+      expect(
+        h.host.methods.indexOf('setPartnerUserId'),
+        lessThan(h.host.methods.indexOf('start')),
+      );
+      expect(h.errors, isEmpty);
+    });
+
+    test('pass a partner user ID straight on once initialized, also after '
+        'stop()', () async {
+      final h = Harness();
+      await h.initializeAndStart();
+
+      h.adshift.setPartnerUserId('partner_a', 'id-1');
+      h.adshift.stop();
+      h.adshift.setPartnerUserId('partner_a', null);
+
+      expect(h.host.argumentsOf('setPartnerUserId'), [
+        ['partner_a', 'id-1'],
+        ['partner_a', null],
+      ]);
+      expect(h.errors, isEmpty);
+    });
+
+    test('report a partner without a name and pass nothing on', () async {
+      final early = Harness();
+      early.adshift.setPartnerUserId(' ', 'id-1');
+      await early.initialize();
+      expect(early.host.count('setPartnerUserId'), 0);
+
+      final h = Harness();
+      await h.initialize();
+      h.adshift
+        ..setPartnerUserId('', 'id-1')
+        ..setPartnerUserId('  ', null);
+
+      expect(h.host.count('setPartnerUserId'), 0);
+      expect(h.errorCodes, [
+        AdshiftErrorCode.invalidArgument,
+        AdshiftErrorCode.invalidArgument,
+      ]);
+      expect(h.errors.first.message, contains('partner'));
+    });
+
     test('report a declined call through onError', () async {
       final h = Harness();
       await h.initialize();

@@ -137,6 +137,10 @@ final class AdshiftFake implements Adshift {
       _record('setCustomerUserId', {'userId': userId});
 
   @override
+  void setPartnerUserId(String partner, String? userId) =>
+      _record('setPartnerUserId', {'partner': partner, 'userId': userId});
+
+  @override
   void setDebugEnabled(bool enabled) =>
       _record('setDebugEnabled', {'enabled': enabled});
 

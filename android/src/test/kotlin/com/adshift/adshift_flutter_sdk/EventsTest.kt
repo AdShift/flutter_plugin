@@ -183,6 +183,8 @@ class EventsTest : BridgeTest() {
     @Test
     fun `passes identity and settings to the sdk`() {
         host.plugin.setCustomerUserId("user-1")
+        host.plugin.setPartnerUserId("partner_a", "id-1")
+        host.plugin.setPartnerUserId("partner_b", null)
         host.plugin.setDebugEnabled(false)
         host.plugin.setAppOpenDebounceMs(1_500)
         host.plugin.setBrandedDomains(listOf("go.example.com", ""))
@@ -191,6 +193,8 @@ class EventsTest : BridgeTest() {
         idle()
 
         verify { AdShiftLib.setCustomerUserId("user-1") }
+        verify { AdShiftLib.setPartnerUserId("partner_a", "id-1") }
+        verify { AdShiftLib.setPartnerUserId("partner_b", null) }
         verify { AdShiftLib.setDebugLog(false) }
         verify { AdShiftLib.setAppOpenDebounceMs(1_500L) }
         verify { AdShiftLib.setBrandedDomains(listOf("go.example.com")) }
@@ -214,6 +218,7 @@ class EventsTest : BridgeTest() {
         val plugin = Host().plugin
 
         plugin.setCustomerUserId("user-1")
+        plugin.setPartnerUserId("partner_a", "id-1")
         plugin.setThirdPartySharing(true)
         plugin.addPushNotificationDeepLinkPath(listOf("data", "link"))
         idle()
