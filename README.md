@@ -167,7 +167,7 @@ Every problem is an `AdshiftError`: `code`, a `message` for your logs, and `nati
 | `NOT_STARTED` (`notStarted`) | `stop()` was called | Call `start()`. The declined call is not sent later |
 | `INVALID_API_KEY` (`invalidApiKey`) | The server rejected the API key. It arrives through `onError`, on both platforms | Use the key of this platform's app from the dashboard. Nothing is reported until then |
 | `OPTED_OUT` (`optedOut`) | Tracking is turned off for this device | Nothing. It is not a mistake in your code and retrying does not change it |
-| `QUEUE_FULL` (`queueFull`) | The SDK's queue of events is full | Call `start()` on every launch, so events are sent. The declined call is dropped |
+| `QUEUE_FULL` (`queueFull`) | The SDK could not take the event into its queue. Rare: a full queue normally drops its oldest event instead | Call `start()` on every launch, so events are sent. The declined call is dropped |
 | `INVALID_ARGUMENT` (`invalidArgument`) | An argument failed validation | Fix the call; `message` names the argument |
 | `UNKNOWN` (`unknown`) | Anything else | Send us `nativeCode` and `nativeDomain` |
 
@@ -197,7 +197,7 @@ result.apiKeyValidationStatus; // pending, valid, invalid, or null
 - A device with tracking turned off answers `OPTED_OUT`.
 - Before `initialize()` it answers `NOT_INITIALIZED`. Called again while started, it answers success at once.
 - On iOS `start()` does not wait for the App Tracking Transparency answer. With `waitForATTBeforeStart` the first events are held until the answer, at most `attTimeoutMs`.
-- **Events tracked before `start()` are sent once it is called**, with the consent in effect at that moment. Nothing is sent without it, which is why `start()` belongs on every launch path.
+- **Events tracked before `start()` are sent once it is called**, with the consent in effect at that moment. Nothing is sent without it, which is why `start()` belongs on every launch path. The SDK keeps the latest 100 events that wait to be sent.
 
 ### `stop()`
 
@@ -257,7 +257,7 @@ await Adshift.instance.trackEvent('custom_event');
 
 - `values` may hold strings, numbers and booleans.
 - Success means the SDK accepted the event, not that it was delivered yet.
-- An event tracked before `start()` is accepted too: the SDK keeps it on the device, for up to 7 days, and sends it once `start()` is called.
+- An event tracked before `start()` is accepted too: the SDK keeps it on the device and sends it once `start()` is called. It keeps the latest 100 events that wait, for up to 7 days; an older one is dropped without a failed call.
 - `app_install` is the SDK's own event: passing it answers `INVALID_ARGUMENT`.
 - `app_open` is a session your app reports itself, as with [`logSession()`](#sessions-and-logsession), with your `values`, and only while the app is on screen. The call answers success also when no session was recorded.
 
@@ -787,6 +787,7 @@ void main() {
 - `calls` lists every call in order, each with its `method` name and its `arguments` by parameter name.
 - `startResult`, `trackingResult`, `consentSnapshot`, `deviceId` and `pushNotificationResult` set what the fake answers.
 - `emitDeepLink(link)` delivers to the current `onDeepLink` listeners before it returns; `reset()` returns the fake to its state at creation.
+- `emitError(error)` reports to the `onError` of the config your code passed to `initialize()`, the way the SDK reports a rejected API key: `emitError(const AdshiftError(AdshiftErrorCode.invalidApiKey, 'rejected'))`.
 - The fake checks no arguments.
 
 ---
@@ -796,7 +797,7 @@ void main() {
 3.0.x is built on Android SDK 5.0.0 and iOS SDK 4.0.0. Update the dependency; an ordinary app needs no code change. What to check:
 
 - **A rejected API key arrives through `onError`**, as `INVALID_API_KEY`, on both platforms. `start()` answers at once and, on Android, no longer fails with it: code that read the rejection from the result of `start()` reads it from `onError` now.
-- **Tracking calls no longer wait for `start()`.** They complete at once and the SDK keeps the event until `start()` is called. If your app waits for consent before `start()`, do not track before it: what was tracked earlier is sent once you start.
+- **Tracking calls no longer wait for `start()`.** They complete at once and the SDK keeps the event until `start()` is called: the latest 100, where 2.x answered `QUEUE_FULL` to the 101st call. If your app waits for consent before `start()`, do not track before it: what was tracked earlier is sent once you start.
 - **A session is recorded when the app comes on screen, not at `start()`.** A launch in the background records none, so sessions, active users and retention can go down for an app that often starts in the background. An app the user does not open on screen calls [`logSession()`](#sessions-and-logsession) where a session should count.
 - **`trackEvent('app_open')` is a session now**, with the interval of `appOpenDebounceMs`; in 2.x the call was refused. `app_install` is still refused.
 - **A link that is not a RightLink link is sent to AdShift** when it opens the app, without the values of password and token parameters. If your store privacy answers say that such links do not leave the device, update them; see [Store Privacy Declarations](#store-privacy-declarations).

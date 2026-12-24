@@ -74,6 +74,7 @@ class StartTest : BridgeTest() {
         assertEquals("99", coded.value.error?.nativeCode)
         assertFalse("success", bare.value.success)
         assertEquals(ErrorCodeMessage.UNKNOWN, bare.value.error?.code)
+        assertNull("native code", bare.value.error?.nativeCode)
     }
 
     @Test

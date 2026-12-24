@@ -76,6 +76,7 @@ const fakeOnlyMembers = [
   'bool pushNotificationResult',
   'final List<AdshiftFakeCall> calls',
   'void emitDeepLink(AdshiftDeepLink link)',
+  'void emitError(AdshiftError error)',
   'void reset()',
 ];
 

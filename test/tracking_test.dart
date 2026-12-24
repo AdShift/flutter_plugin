@@ -84,7 +84,7 @@ void main() {
         ],
       ]);
       expect(await Future.wait(answers), everyElement(succeeds));
-      expect(h.logs.single, contains('Tracked before start()'));
+      expect(h.logs.single, contains('before start()'));
     });
 
     test('does not warn once start() was called', () async {
@@ -114,7 +114,7 @@ void main() {
       ]);
     });
 
-    test('takes any number of calls: the SDK holds the queue', () async {
+    test('holds no call back, however many are made', () async {
       final h = Harness();
       await h.initialize();
 

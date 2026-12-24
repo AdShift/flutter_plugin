@@ -76,12 +76,22 @@ class EventsTest : BridgeTest() {
     }
 
     @Test
-    fun `reports any other refusal of a session of the app's own`() {
+    fun `answers a session of the app's own on a device that opted out without an error`() {
+        // As the iOS SDK does; every other event of such a device is answered with the opt-out.
         val answer = dartCalls { host.plugin.trackEvent("app_open", emptyMap()) }
         sdk.trackListener?.onError(SdkErrorCode.OPTED_OUT, "Device opted out of tracking")
         idle()
 
-        assertEquals(ErrorCodeMessage.OPTED_OUT, answer.value?.code)
+        assertNull(answer.value)
+    }
+
+    @Test
+    fun `reports any other refusal of a session of the app's own`() {
+        val answer = dartCalls { host.plugin.trackEvent("app_open", emptyMap()) }
+        sdk.trackListener?.onError(SdkErrorCode.QUEUE_FULL, "Event queue full")
+        idle()
+
+        assertEquals(ErrorCodeMessage.QUEUE_FULL, answer.value?.code)
     }
 
     @Test

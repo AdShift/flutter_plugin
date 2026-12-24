@@ -249,12 +249,12 @@ class AdshiftFlutterSdkPlugin :
 
     /**
      * The app's own `app_open` is a session it reports itself. One the SDK did not send, for
-     * example inside the interval between sessions, was still taken: it is not an error.
+     * example inside the interval between sessions or on a device that opted out, was still
+     * taken: it is not an error, on either platform.
      */
     override suspend fun trackEvent(name: String, values: Map<String, Any?>): ErrorMessage? {
         val error = track { listener -> AdShiftLib.trackEvent(name, values.withoutNulls(), listener) }
-        val sessionNotSent = error?.nativeCode == SdkErrorCode.RESERVED_EVENT_NAME.toString() && isAppOpen(name)
-        return error.takeUnless { sessionNotSent }
+        return error.takeUnless { isAppOpen(name) && it?.nativeCode in SdkErrorCode.SESSION_NOT_SENT }
     }
 
     override suspend fun trackPurchase(

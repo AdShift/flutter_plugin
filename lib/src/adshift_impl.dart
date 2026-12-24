@@ -638,7 +638,8 @@ final class AdshiftImpl implements Adshift {
   }
 
   /// Hands a tracking call to the SDK, which keeps an event tracked before
-  /// `start()` and sends it afterwards. Only a stopped SDK takes none.
+  /// `start()` and sends it afterwards, the latest 100 of them. Only a
+  /// stopped SDK takes none.
   Future<AdshiftResult> _track(_PlatformCall send) async {
     switch (_state) {
       case _State.uninitialized:
@@ -649,8 +650,8 @@ final class AdshiftImpl implements Adshift {
         if (_startEpoch == 0 && !_warnedBeforeStart) {
           _warnedBeforeStart = true;
           debugWarn(
-            'Tracked before start(): the SDK keeps the event and sends it '
-            'once start() is called.',
+            'A tracking call was made before start(): nothing is sent until '
+            'start() is called.',
           );
         }
       case _State.starting || _State.started:

@@ -45,6 +45,22 @@ void main() {
     expect(seen, hasLength(1));
   });
 
+  test('reports an emitted error to the onError of the config', () {
+    const rejected = AdshiftError(AdshiftErrorCode.invalidApiKey, 'rejected');
+    final seen = <AdshiftError>[];
+
+    fake.emitError(rejected);
+    expect(seen, isEmpty);
+
+    fake.initialize(AdshiftConfig(apiKey: 'k', onError: seen.add));
+    fake.emitError(rejected);
+    expect(seen, [same(rejected)]);
+
+    fake.reset();
+    fake.emitError(rejected);
+    expect(seen, hasLength(1));
+  });
+
   test('answers the rest of the API with usable defaults', () async {
     expect((await fake.trackEvent('e')).success, isTrue);
     expect(

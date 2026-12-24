@@ -19,6 +19,9 @@ internal object SdkErrorCode {
 
     /** An event under a name that is the SDK's own: `app_install`, or an `app_open` it did not send. */
     const val RESERVED_EVENT_NAME = 52
+
+    /** What the SDK answers the app's own `app_open` with when it sends no session. */
+    val SESSION_NOT_SENT = setOf(RESERVED_EVENT_NAME.toString(), OPTED_OUT.toString())
 }
 
 internal fun sdkError(code: Int, message: String) = ErrorMessage(
@@ -43,12 +46,12 @@ internal fun ApiKeyStatus.toMessage() = when (this) {
 }
 
 /** A start the SDK refused, as on a device that opted out, carries the SDK's code and words. */
-internal fun AdShiftStartResult.toMessage() =
-    if (started) {
-        StartMessage(success = true, keyStatus = apiKeyStatus.toMessage())
-    } else {
-        StartMessage(success = false, error = sdkError(errorCode ?: -1, message ?: "The SDK did not start"))
-    }
+internal fun AdShiftStartResult.toMessage(): StartMessage {
+    if (started) return StartMessage(success = true, keyStatus = apiKeyStatus.toMessage())
+    val reason = message ?: "The SDK did not start"
+    val error = errorCode?.let { sdkError(it, reason) } ?: ErrorMessage(ErrorCodeMessage.UNKNOWN, reason)
+    return StartMessage(success = false, error = error)
+}
 
 /**
  * For an exception the SDK threw once initialized. It uses [IllegalArgumentException] both for a

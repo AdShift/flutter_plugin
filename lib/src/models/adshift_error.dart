@@ -13,7 +13,7 @@ enum AdshiftErrorCode {
   /// Tracking is turned off for this device.
   optedOut('OPTED_OUT'),
 
-  /// The SDK's queue of events is full; this one was not accepted.
+  /// The SDK could not take the event into its queue.
   queueFull('QUEUE_FULL'),
 
   /// An argument failed validation.

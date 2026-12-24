@@ -109,9 +109,10 @@ abstract interface class Adshift {
 
   /// Tracks an event. [values] may hold strings, numbers and booleans; use
   /// `AdshiftEventParam` names for values reports should count. An event
-  /// tracked before [start] is kept on the device, for up to 7 days, and sent
-  /// once [start] is called. The name `app_install` is refused; `app_open` is
-  /// a session your app reports itself, as with [logSession].
+  /// tracked before [start] is kept on the device and sent once [start] is
+  /// called: the latest 100 events, for up to 7 days. The name `app_install`
+  /// is refused; `app_open` is a session your app reports itself, as with
+  /// [logSession].
   Future<AdshiftResult> trackEvent(
     String eventName, {
     Map<String, Object>? values,
