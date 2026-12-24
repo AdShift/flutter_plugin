@@ -8,6 +8,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.shadows.ShadowLog
 
 class InitializeTest : BridgeTest() {
 
@@ -64,6 +65,23 @@ class InitializeTest : BridgeTest() {
         assertTrue("named after an intent was forwarded: ${sdk.calls}", wrapper < forwardIndex())
         assertTrue("named after start: ${sdk.calls}", wrapper < sdk.calls.indexOf("start"))
         verify { AdShiftLib.setWrapper("flutter") }
+    }
+
+    @Test
+    fun `keeps the first api key of the process and says once that another is ignored`() {
+        val host = Host()
+        host.initialize()
+
+        assertNull(host.initialize(options().copy(apiKey = "another-key")))
+        assertNull(host.initialize(options().copy(apiKey = "a-third-key")))
+        assertNull(host.initialize())
+
+        verify(exactly = 1) { AdShiftLib.initSdk(any(), API_KEY) }
+        assertEquals("sdk created", 1, sdk.count("initSdk"))
+        assertEquals(
+            listOf("initialize: another apiKey is ignored; the first one stays in use until the app restarts"),
+            ShadowLog.getLogsForTag(AdshiftBridge.TAG).map { it.msg }.filter { it.startsWith("initialize:") },
+        )
     }
 
     @Test

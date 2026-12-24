@@ -30,7 +30,8 @@ abstract interface class Adshift {
 
   /// Sets the SDK up. Call it once, as early as possible; the first config is
   /// kept and later calls are ignored. An unusable config is reported through
-  /// [AdshiftConfig.onError] and returned by [start].
+  /// [AdshiftConfig.onError] and returned by [start]. The API key of the first
+  /// call stays in use until the app restarts, also over a hot restart.
   void initialize(AdshiftConfig config);
 
   /// Starts measurement; call it on every launch. It answers as soon as the
@@ -44,8 +45,9 @@ abstract interface class Adshift {
   void stop();
 
   /// Records a session your app reports itself. The SDK records one by itself
-  /// whenever the app comes on screen, so call this only where it cannot see
-  /// that: an app the user does not open on screen. Call it after [start].
+  /// whenever the app comes on screen, so most apps never call this: it is for
+  /// an app that goes on working after the user has left the screen. Call it
+  /// after [start] and not at launch, from the isolate that shows the app.
   /// Nothing is recorded within the `app_open` debounce interval of the last
   /// session, the SDK's own included.
   void logSession();
@@ -131,7 +133,8 @@ abstract interface class Adshift {
   /// [monetizationNetwork] is the ad network that served it, e.g. `admob`;
   /// [currency] an ISO 4217 code; [precision] what the network reported, e.g.
   /// `exact`. On iOS the keys `revenue`, `value` and `currency` in
-  /// [additionalParameters] are ignored.
+  /// [additionalParameters] are ignored. An impression above 10 USD is sent
+  /// but not counted as ad revenue.
   Future<AdshiftResult> logAdRevenue({
     required String monetizationNetwork,
     required AdshiftMediationNetwork mediationNetwork,

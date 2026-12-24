@@ -40,6 +40,10 @@ internal class AdshiftBridge private constructor() {
     var sdkInitialized = false
         private set
 
+    /** The API key the SDK was created with: the first one of the process stays in use. */
+    private var apiKey: String? = null
+    private var otherApiKeyReported = false
+
     private var listenerRegistered = false
     private var collectOaidApplied = false
     private val registeredPushPaths = HashSet<String>()
@@ -90,6 +94,11 @@ internal class AdshiftBridge private constructor() {
             if (!sdkInitialized) {
                 AdShiftLib.initSdk(activity.applicationContext, options.apiKey)
                 sdkInitialized = true
+                apiKey = options.apiKey
+            } else if (options.apiKey != apiKey && !otherApiKeyReported) {
+                // A Dart side that started over in the same process, with another key.
+                otherApiKeyReported = true
+                Log.w(TAG, "initialize: another apiKey is ignored; the first one stays in use until the app restarts")
             }
             if (!listenerRegistered) {
                 AdShiftLib.setDeepLinkListener(object : DeepLinkListener {

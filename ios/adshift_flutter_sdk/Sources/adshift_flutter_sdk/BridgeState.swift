@@ -16,6 +16,7 @@ final class BridgeState {
   static let shared = BridgeState()
 
   private(set) var isInitialized = false
+  private var apiKey = ProcessKey()
   private var pushPaths: Set<[String]> = []
   private var links = LinkGate<SystemLink>()
   private var results = ResultBuffer<DeepLinkMessage>()
@@ -52,6 +53,11 @@ final class BridgeState {
       }
     }
     links.open(forwardsSystemLinks: forwardsSystemLinks, at: now).forEach(forward)
+  }
+
+  /// Whether the SDK is to be given `key`: only the first key of the process is.
+  func takeApiKey(_ key: String) -> ProcessKey.Answer {
+    apiKey.take(key)
   }
 
   /// The SDK appends every path it is given, so each distinct one is passed once.

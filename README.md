@@ -179,6 +179,8 @@ Every problem is an `AdshiftError`: `code`, a `message` for your logs, and `nati
 
 Sets the SDK up. Call it once, as early as possible; the first config is kept and later calls are ignored. See [`AdshiftConfig`](#adshiftconfig) for every option.
 
+The API key of the first `initialize()` stays in use until the app restarts. A hot restart with another key keeps the first one.
+
 A config the plugin cannot use (a blank `apiKey`, a negative `appOpenDebounceMs` or `attTimeoutMs`, a blank entry in `brandedDomains` or `pushDeepLinkPaths`) is reported to `onError` as `INVALID_ARGUMENT` and leaves the SDK uninitialized; `start()` then answers with the same error.
 
 ### `start()` → `Future<AdshiftStartResult>`
@@ -209,13 +211,16 @@ Links keep reaching `onDeepLink` after `stop()`, so your app can still route, bu
 
 The SDK records a session by itself when the app comes on screen: once after `start()`, and again whenever the user returns after `appOpenDebounceMs` or more (10 seconds by default). A launch that never shows the app, such as one for a silent push or a background task, records none.
 
-An app the user does not open on screen reports its sessions itself:
+`logSession()` records one more session, which your app reports itself:
 
 ```dart
 Adshift.instance.logSession();
 ```
 
-Call it after `start()`. Nothing is recorded within `appOpenDebounceMs` of the last session, the SDK's own included, so an ordinary app has no use for it. The call returns nothing; after `stop()` it is reported to `onError` as `NOT_STARTED`.
+- **Most apps never call it.** It is for an app that goes on working after the user has left the screen, such as a player or a tracker, and reports that use as a session.
+- **Call it from the isolate that shows your app.** Like every other call, it does nothing in [another engine](#one-engine), such as a background message handler. It works while the app is in the background.
+- **Do not call it at launch.** The SDK records that session itself, and a call right after `start()` records nothing.
+- Call it after `start()`. Nothing is recorded within `appOpenDebounceMs` of the last session, the SDK's own included, nor on a first launch before the install has been recorded. The call returns nothing; after `stop()` it is reported to `onError` as `NOT_STARTED`.
 
 ### `isStarted`
 
@@ -329,6 +334,7 @@ await Adshift.instance.logAdRevenue(
 
 - `mediationNetwork` is an `AdshiftMediationNetwork`: `appLovinMax`, `googleAdMob`, `ironSource`, `chartboost`, `topOn`, `tradPlus`, `adMost`, `appodeal`, `fyber`, `unity`, `yandex`, `customMediation`, `directMonetization`, `other`.
 - `revenue` is the revenue of one impression, not an aggregate, and must be positive. `currency` is a three-letter ISO 4217 code.
+- An impression above 10 USD is sent but not counted as ad revenue: check that you pass the amount in whole units of the currency, not in micro-units.
 - The four required arguments and `adUnitId` and `precision` have parameter names of their own. Do not repeat them in `additionalParameters`. On iOS the keys `revenue`, `value` and `currency` in `additionalParameters` are ignored.
 
 ---
@@ -798,7 +804,7 @@ void main() {
 
 - **A rejected API key arrives through `onError`**, as `INVALID_API_KEY`, on both platforms. `start()` answers at once and, on Android, no longer fails with it: code that read the rejection from the result of `start()` reads it from `onError` now.
 - **Tracking calls no longer wait for `start()`.** They complete at once and the SDK keeps the event until `start()` is called: the latest 100, where 2.x answered `QUEUE_FULL` to the 101st call. If your app waits for consent before `start()`, do not track before it: what was tracked earlier is sent once you start.
-- **A session is recorded when the app comes on screen, not at `start()`.** A launch in the background records none, so sessions, active users and retention can go down for an app that often starts in the background. An app the user does not open on screen calls [`logSession()`](#sessions-and-logsession) where a session should count.
+- **A session is recorded when the app comes on screen, not at `start()`.** A launch in the background records none, so sessions, active users and retention can go down for an app that often starts in the background. An app that goes on working after the user has left the screen can report a session itself with [`logSession()`](#sessions-and-logsession).
 - **`trackEvent('app_open')` is a session now**, with the interval of `appOpenDebounceMs`; in 2.x the call was refused. `app_install` is still refused.
 - **A link that is not a RightLink link is sent to AdShift** when it opens the app, without the values of password and token parameters. If your store privacy answers say that such links do not leave the device, update them; see [Store Privacy Declarations](#store-privacy-declarations).
 - **A class of your own that implements `Adshift`** needs the new `logSession()`. `AdshiftFake` has it.
@@ -855,7 +861,7 @@ The example calls the main parts of the plugin and prints what comes back. It ru
 
 **The first events on iOS arrive late** — `waitForATTBeforeStart: true` without an ATT prompt holds them for `attTimeoutMs`. Set the option only when your app shows the prompt.
 
-**Events are not sent** — check that `start()` is called on every launch path and answered `success: true`: events tracked before it wait on the device. Register `onError`, where a rejected API key arrives as `INVALID_API_KEY`; iOS and Android have separate keys. Turn on `isDebug` to read the SDK's logs (Logcat tags `AdShiftSDK` and `AdShiftFlutter` on Android, the Xcode console on iOS).
+**Events are not sent** — check that `start()` is called on every launch path and answered `success: true`: events tracked before it wait on the device. Register `onError`, where a rejected API key arrives as `INVALID_API_KEY`; iOS and Android have separate keys. After changing `apiKey`, restart the app: a hot restart keeps the first key. Turn on `isDebug` to read the SDK's logs (Logcat tags `AdShiftSDK` and `AdShiftFlutter` on Android, the Xcode console on iOS).
 
 ---
 

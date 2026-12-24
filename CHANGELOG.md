@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 On Android SDK 5.0.0 and iOS SDK 4.0.0. An ordinary app needs no code change. See "Upgrading from 2.x" in the README.
 
 ### Added
-- `Adshift.instance.logSession()`: records a session your app reports itself, for an app the user does not open on screen. `AdshiftFake` records the call. A class of your own that implements `Adshift` needs the new member.
+- `Adshift.instance.logSession()`: records a session your app reports itself, for an app that goes on working after the user has left the screen. `AdshiftFake` records the call. A class of your own that implements `Adshift` needs the new member.
 - `AdshiftFake.emitError()`: reports an error to the `onError` of the config under test, for example a rejected API key.
 - `AdshiftEventType.spentCredits`. `spentCredit` still works and is deprecated.
 
@@ -32,7 +32,8 @@ On Android SDK 5.0.0 and iOS SDK 4.0.0. An ordinary app needs no code change. Se
 - **`trackEvent('app_open')` is a session your app reports itself**, like `logSession()`, with your values, while the app is on screen. It answers success also when no session was recorded: within `appOpenDebounceMs` of the last one, while the app is not on screen, or before `start()`. In 2.x the call answered `INVALID_ARGUMENT`; `trackEvent('app_install')` still does.
 - **A link that is not a RightLink link is sent to AdShift** when it opens the app and reaches the SDK, which with automatic forwarding is every link that opens the app. The values of parameters named like passwords and tokens (`token`, `password`, `access_token` and similar) are removed first, and a link longer than 2048 bytes is not sent. `onDeepLink` delivers `notFound` for it, as before. In 2.x nothing of such a link left the device: review your store privacy answers.
 - **The same link handed over twice within 10 seconds reaches `onDeepLink` once**, now also a link that is not a RightLink link.
-- **Ad revenue of any amount is sent.** `logAdRevenue()` no longer warns about an impression above 10, and the SDK no longer drops one.
+- **Ad revenue above 10 USD for one impression is sent**, and the debug warning about it is gone. Such an impression is still not counted as ad revenue.
+- **The API key of the first `initialize()` stays in use until the app restarts**, on both platforms. Another key passed after a hot restart is ignored; on iOS it used to replace the first.
 
 ## [2.0.1] - 2026-12-04
 

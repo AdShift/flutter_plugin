@@ -109,8 +109,8 @@ class _ExampleAppState extends State<ExampleApp> {
     (
       'Log session',
       () {
-        // For an app the user does not open on screen; here the SDK has
-        // recorded the session already, so nothing more is recorded.
+        // For an app that goes on working after the user has left the
+        // screen. Within ten seconds of the last session nothing is recorded.
         _adshift.logSession();
         _add('session reported');
       },

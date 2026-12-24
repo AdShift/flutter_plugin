@@ -75,7 +75,16 @@ public final class AdshiftFlutterSdkPlugin: NSObject, @preconcurrency FlutterPlu
       sdk.isDebug = isDebug
     }
     if !options.apiKey.isEmpty {
-      sdk.apiKey = options.apiKey
+      switch state.takeApiKey(options.apiKey) {
+      case .use:
+        sdk.apiKey = options.apiKey
+      case .keep:
+        break
+      case .keepAndWarn:
+        NSLog(
+          "[AdShiftFlutter] initialize: another apiKey is ignored; the first one stays in use until the app restarts"
+        )
+      }
     }
     if let debounce = options.appOpenDebounceMs.flatMap(BridgeRules.milliseconds) {
       sdk.appOpenDebounceMs = debounce
