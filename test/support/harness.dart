@@ -53,6 +53,9 @@ class Harness {
 
   /// A deep link result arriving from the platform.
   void emit(DeepLinkMessage link) => _handler!.onDeepLink(link);
+
+  /// The server's answer on the API key arriving from the platform.
+  void keyVerdict(KeyStatusMessage status) => _handler!.onApiKeyVerdict(status);
 }
 
 /// Lets everything already scheduled run.

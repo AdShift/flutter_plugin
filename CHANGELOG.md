@@ -9,10 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 | Plugin | Android SDK | iOS SDK |
 |---|---|---|
+| 3.0.0 | 5.0.0 | 4.0.0 |
 | 2.0.1 | 4.2.0 | 3.1.1 |
 | 2.0.0 | 4.2.0 | 3.1.0 |
 | 1.0.1 | 2.0.3 | 1.x |
 | 1.0.0 | 2.0.3 | 1.x |
+
+## [3.0.0] - Unreleased
+
+On Android SDK 5.0.0 and iOS SDK 4.0.0. An ordinary app needs no code change. See "Upgrading from 2.x" in the README.
+
+### Added
+- `Adshift.instance.logSession()`: records a session your app reports itself, for an app the user does not open on screen. `AdshiftFake` records the call. A class of your own that implements `Adshift` needs the new member.
+- `AdshiftEventType.spentCredits`. `spentCredit` still works and is deprecated.
+
+### Changed
+- **A session is recorded when the app comes on screen, not at `start()`.** A launch in the background, such as one for a silent push or a background task, records none. Sessions, active users and retention can go down for an app that often starts in the background.
+- **`start()` answers at once on both platforms**, as soon as the SDK has started on the device and without waiting for the server. `apiKeyValidationStatus` is usually `pending`, and `valid` when the key was accepted within the last day. On Android `start()` no longer waits up to 5 seconds and no longer fails with `INVALID_API_KEY`.
+- **A rejected API key is reported to `AdshiftConfig.onError` as `INVALID_API_KEY`, on Android and on iOS**, once the server has answered.
+- **Tracking calls made before `start()` complete at once.** The SDK keeps such an event on the device, for up to 7 days, and sends it once `start()` is called, with the consent in effect at that moment. The plugin holds no calls back any more: there is no limit of 100 waiting calls, and a tracking call no longer answers with the error of a failed `start()`. After `stop()` tracking calls answer `NOT_STARTED`, as before.
+- **`trackEvent('app_open')` is a session your app reports itself**, like `logSession()`, with your values, while the app is on screen. It answers success also when no session was recorded: within `appOpenDebounceMs` of the last one, while the app is not on screen, or before `start()`. In 2.x the call answered `INVALID_ARGUMENT`; `trackEvent('app_install')` still does.
+- **A link that is not a RightLink link is sent to AdShift** when it opens the app and reaches the SDK, which with automatic forwarding is every link that opens the app. The values of parameters named like passwords and tokens (`token`, `password`, `access_token` and similar) are removed first, and a link longer than 2048 bytes is not sent. `onDeepLink` delivers `notFound` for it, as before. In 2.x nothing of such a link left the device: review your store privacy answers.
+- **The same link handed over twice within 10 seconds reaches `onDeepLink` once**, now also a link that is not a RightLink link.
+- **Ad revenue of any amount is sent.** `logAdRevenue()` no longer warns about an impression above 10, and the SDK no longer drops one.
 
 ## [2.0.1] - 2026-12-04
 

@@ -1,10 +1,10 @@
 {
   "android": {
-    "version": "4.2.0"
+    "version": "5.0.0"
   },
   "ios": {
-    "version": "3.1.1",
-    "url": "https://github.com/AdShift/ios-sdk/releases/download/v3.1.1/AdshiftSDK.xcframework.zip",
-    "sha256": "48c0e1bd096908937cbd8a07bc82b501a2356eb970388ab3fc771c587f20bcb5"
+    "version": "4.0.0",
+    "url": "https://github.com/AdShift/ios-sdk/releases/download/v4.0.0/AdshiftSDK.xcframework.zip",
+    "sha256": "4dfbff7dae7ec1d0a674b32669f53c4e8b616b97e61120467cf77ee6b316a6f7"
   }
 }

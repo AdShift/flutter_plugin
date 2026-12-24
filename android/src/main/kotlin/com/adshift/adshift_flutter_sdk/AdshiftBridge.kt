@@ -1,12 +1,13 @@
 package com.adshift.adshift_flutter_sdk
 
-import android.content.Context
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Looper
-import android.os.SystemClock
 import android.util.Log
+import com.adshift.sdk.core.AdShiftApiKeyVerdictListener
 import com.adshift.sdk.core.AdShiftLib
+import com.adshift.sdk.core.ApiKeyStatus
 import com.adshift.sdk.core.deeplink.DeepLinkListener
 import com.adshift.sdk.core.deeplink.DeepLinkResult
 import java.util.WeakHashMap
@@ -27,7 +28,6 @@ internal class AdshiftBridge private constructor() {
         val shared = AdshiftBridge()
 
         private const val WRAPPER = "flutter"
-        private const val AUTO_FORWARD_DEDUP_WINDOW_MS = 2_000L
         private const val HELD_RESULT_LIMIT = 20
     }
 
@@ -54,10 +54,10 @@ internal class AdshiftBridge private constructor() {
     /** The Intents handed to the SDK, each with whether the SDK took a notification's link from it. */
     private val forwardedIntents = WeakHashMap<Intent, Boolean>()
 
-    /** By [linkKey], the links the SDK took from Intents in the last two seconds, with the time of each. */
-    private val autoForwardedLinks = HashMap<String, Long>()
-
     private val heldResults = ArrayDeque<DeepLinkResult>()
+
+    /** The server's latest answer on the API key that no Dart side has heard yet. */
+    private var heldVerdict: ApiKeyStatus? = null
 
     /**
      * Only the instance whose Activity started last, the one the user sees, may call the SDK and
@@ -78,32 +78,43 @@ internal class AdshiftBridge private constructor() {
     }
 
     /**
-     * Creates the SDK on the first call. Every call applies [options] and then lets through the
-     * Intents that waited for them, so that a link is read with the app's domains and push paths.
+     * Creates the SDK on the first call, from [activity], the one on screen. Every call applies
+     * [options] and then lets through the Intents that waited for them, so that a link is read
+     * with the app's domains and push paths.
      */
-    fun initialize(options: InitializeMessage, context: Context): ErrorMessage? {
+    fun initialize(options: InitializeMessage, activity: Activity): ErrorMessage? {
         if (options.apiKey.isBlank()) {
             return ErrorMessage(ErrorCodeMessage.INVALID_ARGUMENT, "apiKey is required")
         }
         try {
             if (!sdkInitialized) {
-                AdShiftLib.initSdk(context, options.apiKey)
+                AdShiftLib.initSdk(activity.applicationContext, options.apiKey)
                 sdkInitialized = true
             }
             if (!listenerRegistered) {
                 AdShiftLib.setDeepLinkListener(object : DeepLinkListener {
                     override fun onDeepLinking(result: DeepLinkResult) = onMainThread { deliver(result) }
                 })
+                // Setting the listener asks the server nothing: it only hears the answer.
+                AdShiftLib.setApiKeyVerdictListener(
+                    AdShiftApiKeyVerdictListener { verdict -> onMainThread { deliver(verdict) } }
+                )
                 listenerRegistered = true
             }
         } catch (e: Exception) {
             return thrownError(e)
         }
-        // On its own: a failure here must not keep the options and the links from the SDK.
+        // On their own: a failure here must not keep the options and the links from the SDK.
         try {
             AdShiftLib.setWrapper(WRAPPER)
         } catch (e: Exception) {
             Log.w(TAG, "setWrapper failed: ${e.javaClass.simpleName}")
+        }
+        // The SDK may not have seen this Activity start, so it is told that the app is on screen.
+        try {
+            AdShiftLib.attachActivity(activity)
+        } catch (e: Exception) {
+            Log.w(TAG, "attachActivity failed: ${e.javaClass.simpleName}")
         }
         try {
             apply(options)
@@ -151,9 +162,7 @@ internal class AdshiftBridge private constructor() {
      */
     fun onNewIntent(plugin: AdshiftFlutterSdkPlugin, intent: Intent) {
         val intents = plugin.intents ?: return
-        val links = carriedLinkKeys(intent)
-        autoForwardedLinks.keys.removeAll(links)
-        intents.received(intent, links)
+        intents.received(intent, carriedLinkKeys(intent))
         forwardWaitingIntents(plugin)
     }
 
@@ -200,9 +209,6 @@ internal class AdshiftBridge private constructor() {
             Log.w(TAG, "Intent not processed: ${e.javaClass.simpleName}")
         }
         forwardedIntents[intent] = pushAccepted
-        val now = SystemClock.elapsedRealtime()
-        autoForwardedLinks.values.removeAll { now - it > AUTO_FORWARD_DEDUP_WINDOW_MS }
-        takenLinkKeys(intent, pushAccepted).forEach { autoForwardedLinks[it] = now }
         return pushAccepted
     }
 
@@ -245,18 +251,13 @@ internal class AdshiftBridge private constructor() {
     }
 
     /**
-     * Whether the SDK has the link, or will get it, with an Intent: one it took the link from in
-     * the last two seconds, one of the Activity of [plugin] at any time, or one that still waits
-     * to be forwarded. A new tap arrives as a new Intent, so the app passing such a link itself is
-     * the same tap once more.
+     * Whether the SDK has the link, or will get it, with an Intent of the Activity of [plugin]:
+     * one it took the link from, at any time, or one that still waits to be forwarded. A new tap
+     * arrives as a new Intent, so the app passing such a link itself is the same tap once more.
+     * The same link from an Intent of another Activity is the SDK's to tell: it counts a link
+     * handed over twice within a few seconds once.
      */
     private fun countedWithAnIntent(plugin: AdshiftFlutterSdkPlugin, key: String): Boolean {
-        val forwardedAt = autoForwardedLinks[key]
-        if (forwardedAt != null &&
-            SystemClock.elapsedRealtime() - forwardedAt <= AUTO_FORWARD_DEDUP_WINDOW_MS
-        ) {
-            return true
-        }
         val intents = plugin.intents ?: return false
         return intents.hasLink(key) || waitingToBeForwarded(intents).any { key in carriedLinkKeys(it) }
     }
@@ -290,7 +291,13 @@ internal class AdshiftBridge private constructor() {
         heldResults.addLast(result)
     }
 
+    /** Sends [verdict] to the Dart side that owns the SDK, or holds the latest until that side listens. */
+    private fun deliver(verdict: ApiKeyStatus) {
+        heldVerdict = verdict.takeUnless { attached.lastOrNull()?.send(it) == true }
+    }
+
     fun sendHeldResults() {
+        heldVerdict?.let(::deliver)
         if (heldResults.isEmpty()) return
         val results = heldResults.toList()
         heldResults.clear()

@@ -6,14 +6,14 @@ enum AdshiftErrorCode {
   /// The SDK is stopped; call `Adshift.instance.start()` first.
   notStarted('NOT_STARTED'),
 
-  /// The API key was rejected. Android answers `start()` with it; on iOS a
-  /// rejected key is usually not reported to the app.
+  /// The server rejected the API key; no data is reported. It arrives through
+  /// `AdshiftConfig.onError`.
   invalidApiKey('INVALID_API_KEY'),
 
   /// Tracking is turned off for this device.
   optedOut('OPTED_OUT'),
 
-  /// Too many calls are waiting; this one was not accepted.
+  /// The SDK's queue of events is full; this one was not accepted.
   queueFull('QUEUE_FULL'),
 
   /// An argument failed validation.

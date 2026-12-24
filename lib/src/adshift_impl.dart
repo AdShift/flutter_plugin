@@ -33,8 +33,6 @@ enum _State { uninitialized, initialized, starting, started, stopped }
 
 typedef _PlatformCall = Future<ErrorMessage?> Function();
 
-typedef _QueuedCall = ({_PlatformCall send, Completer<AdshiftResult> answer});
-
 /// Setters called before `initialize()`: the last value of each, every push
 /// path.
 final class _PendingSettings {
@@ -54,14 +52,20 @@ final class _PendingSettings {
   final List<List<String>> pushDeepLinkPaths = [];
 }
 
-final class _DeepLinkHandler implements AdshiftFlutterApi {
-  _DeepLinkHandler(this._deepLinks);
+/// What the platform sends without being asked.
+final class _PlatformEvents implements AdshiftFlutterApi {
+  _PlatformEvents(this._deepLinks, this._onKeyVerdict);
 
   final DeepLinkStream _deepLinks;
+  final void Function({required bool rejected}) _onKeyVerdict;
 
   @override
   void onDeepLink(DeepLinkMessage link) =>
       _deepLinks.add(deepLinkFromMessage(link));
+
+  @override
+  void onApiKeyVerdict(KeyStatusMessage status) =>
+      _onKeyVerdict(rejected: status == KeyStatusMessage.invalid);
 }
 
 /// [Adshift] over the platform channel. `host` carries the calls to the
@@ -69,18 +73,9 @@ final class _DeepLinkHandler implements AdshiftFlutterApi {
 final class AdshiftImpl implements Adshift {
   AdshiftImpl({required this._host, required this._registerHandler});
 
-  static const int _queueLimit = 100;
-
-  /// For the warning only; on iOS the limit applies to amounts in USD.
-  static const int _maxAdRevenuePerImpression = 10;
-
-  /// Sent by the SDK itself.
-  static const Set<String> _reservedEventNames = {'app_install', 'app_open'};
-
   final AdshiftHostApi _host;
   final void Function(AdshiftFlutterApi handler) _registerHandler;
   final DeepLinkStream _deepLinks = DeepLinkStream();
-  final List<_QueuedCall> _queue = [];
   final Set<String> _reportedPlainNames = {};
 
   _State _state = _State.uninitialized;
@@ -98,9 +93,12 @@ final class AdshiftImpl implements Adshift {
   /// One per start attempt, so a superseded attempt cannot touch the state.
   int _startEpoch = 0;
 
-  /// Why the last `start()` failed, when a retry cannot fix it. Tracking calls
-  /// answer with it until the next attempt, instead of waiting for one.
-  AdshiftError? _startRefusal;
+  /// Whether the app was told that the API key is rejected, since the last
+  /// `stop()` or accepted key: one rejection is reported once.
+  bool _keyRejectionReported = false;
+
+  /// Whether the warning about tracking before the first `start()` was given.
+  bool _warnedBeforeStart = false;
 
   @override
   void initialize(AdshiftConfig config) {
@@ -120,7 +118,7 @@ final class AdshiftImpl implements Adshift {
     final Future<ErrorMessage?> reply;
     try {
       if (!_handlerRegistered) {
-        _registerHandler(_DeepLinkHandler(_deepLinks));
+        _registerHandler(_PlatformEvents(_deepLinks, _onKeyVerdict));
         _handlerRegistered = true;
       }
       reply = _host.initialize(_initializeMessage(config, settings));
@@ -157,7 +155,6 @@ final class AdshiftImpl implements Adshift {
     // called, with the earlier settings kept for the next one.
     _state = _State.uninitialized;
     _pending = settings;
-    _failQueue(error);
     _refuseInitialize(error);
   }
 
@@ -256,7 +253,6 @@ final class AdshiftImpl implements Adshift {
     final previous = _state;
     final epoch = ++_startEpoch;
     _state = _State.starting;
-    _startRefusal = null;
 
     final initializing = _initializing;
     if (initializing != null) {
@@ -287,35 +283,39 @@ final class AdshiftImpl implements Adshift {
       return AdshiftStartResult.failure(_notStarted());
     }
     final error = result.error;
-    if (error == null) {
-      _state = _State.started;
-      _flushQueue();
-      if (result.apiKeyValidationStatus ==
-          AdshiftApiKeyValidationStatus.invalid) {
-        _report(
-          const AdshiftError(
-            AdshiftErrorCode.invalidApiKey,
-            'AdShift SDK: the API key was rejected; no data will be reported.',
-          ),
-        );
-      }
+    if (error != null) {
+      _state = previous;
+      _report(error);
       return result;
     }
-    _state = previous;
-    _report(error);
-    if (_isTerminalStartFailure(error.code)) {
-      _startRefusal = error;
-      _failQueue(error);
+    _state = _State.started;
+    // What the SDK knows about the key already is the server's answer too.
+    final keyStatus = result.apiKeyValidationStatus;
+    if (keyStatus == AdshiftApiKeyValidationStatus.valid ||
+        keyStatus == AdshiftApiKeyValidationStatus.invalid) {
+      _onKeyVerdict(
+        rejected: keyStatus == AdshiftApiKeyValidationStatus.invalid,
+      );
     }
     return result;
   }
 
-  /// Failures a retry cannot fix, which end the calls waiting for `start()`.
-  /// After any other failure they wait for the next attempt.
-  static bool _isTerminalStartFailure(AdshiftErrorCode code) =>
-      code == AdshiftErrorCode.invalidApiKey ||
-      code == AdshiftErrorCode.optedOut ||
-      code == AdshiftErrorCode.notInitialized;
+  /// The server answered on the API key; it can also reject a key it accepted
+  /// earlier. A rejection is the app's to know, through `onError`.
+  void _onKeyVerdict({required bool rejected}) {
+    if (!rejected) {
+      _keyRejectionReported = false;
+      return;
+    }
+    if (_keyRejectionReported) return;
+    _keyRejectionReported = true;
+    _report(
+      const AdshiftError(
+        AdshiftErrorCode.invalidApiKey,
+        'AdShift SDK: the API key was rejected; no data will be reported.',
+      ),
+    );
+  }
 
   @override
   void stop() {
@@ -327,8 +327,20 @@ final class AdshiftImpl implements Adshift {
     // A later start() must not receive the future of the attempt this stop
     // cancels.
     _startInFlight = null;
-    _failQueue(_notStarted());
+    _keyRejectionReported = false;
     _send(_host.stop);
+  }
+
+  @override
+  void logSession() {
+    switch (_state) {
+      case _State.uninitialized:
+        _report(_notInitialized());
+      case _State.stopped:
+        _report(_notStarted());
+      case _State.initialized || _State.starting || _State.started:
+        _send(_host.logSession);
+    }
   }
 
   @override
@@ -456,19 +468,11 @@ final class AdshiftImpl implements Adshift {
     if (_isBlank(eventName)) {
       return _invalid('AdShift SDK: eventName must be a non-empty string');
     }
-    if (_reservedEventNames.contains(eventName.trim().toLowerCase())) {
-      return _invalid(
-        'AdShift SDK: "$eventName" is reserved and sent by the SDK; use your '
-        'own event name',
-      );
-    }
     final problem = _valuesProblem(values, 'values');
     if (problem != null) return _invalid(problem);
     _warnAboutPlainNames(values);
-    // Copied, because the call may wait for start() while the caller's map
-    // changes.
     final sent = Map<String, Object?>.of(values ?? const {});
-    return _whenStarted(() => _host.trackEvent(eventName, sent));
+    return _track(() => _host.trackEvent(eventName, sent));
   }
 
   @override
@@ -490,7 +494,7 @@ final class AdshiftImpl implements Adshift {
     if (_isBlank(transactionId)) {
       return _invalid('AdShift SDK: transactionId is required');
     }
-    return _whenStarted(
+    return _track(
       () => _host.trackPurchase(productId, revenue, currency, transactionId),
     );
   }
@@ -522,14 +526,6 @@ final class AdshiftImpl implements Adshift {
       'additionalParameters',
     );
     if (problem != null) return _invalid(problem);
-    if (revenue > _maxAdRevenuePerImpression &&
-        (defaultTargetPlatform == TargetPlatform.android ||
-            currency.toUpperCase() == 'USD')) {
-      debugWarn(
-        'logAdRevenue: revenue above $_maxAdRevenuePerImpression is not '
-        'recorded. Pass the revenue of a single impression, not an aggregate.',
-      );
-    }
     _warnAboutPlainNames(additionalParameters);
     final data = AdRevenueMessage(
       monetizationNetwork: monetizationNetwork,
@@ -542,7 +538,7 @@ final class AdshiftImpl implements Adshift {
           ? null
           : Map<String, Object?>.of(additionalParameters),
     );
-    return _whenStarted(() => _host.logAdRevenue(data));
+    return _track(() => _host.logAdRevenue(data));
   }
 
   @override
@@ -641,37 +637,25 @@ final class AdshiftImpl implements Adshift {
     }
   }
 
-  /// Makes a tracking call now, or once `start()` has succeeded.
-  Future<AdshiftResult> _whenStarted(_PlatformCall send) {
+  /// Hands a tracking call to the SDK, which keeps an event tracked before
+  /// `start()` and sends it afterwards. Only a stopped SDK takes none.
+  Future<AdshiftResult> _track(_PlatformCall send) async {
     switch (_state) {
       case _State.uninitialized:
-        return _failed(_notInitialized());
+        return AdshiftResult.failure(_notInitialized());
       case _State.stopped:
-        return _failed(_notStarted());
-      case _State.started:
-        return _deliver(send);
+        return AdshiftResult.failure(_notStarted());
       case _State.initialized:
-      case _State.starting:
-        final refusal = _startRefusal;
-        if (refusal != null) return _failed(refusal);
-        if (_queue.length >= _queueLimit) {
-          return _failed(
-            const AdshiftError(
-              AdshiftErrorCode.queueFull,
-              'AdShift SDK: too many calls are waiting for start().',
-            ),
+        if (_startEpoch == 0 && !_warnedBeforeStart) {
+          _warnedBeforeStart = true;
+          debugWarn(
+            'Tracked before start(): the SDK keeps the event and sends it '
+            'once start() is called.',
           );
         }
-        if (_startEpoch == 0 && _queue.isEmpty) {
-          debugWarn('Call queued until start() succeeds.');
-        }
-        final answer = Completer<AdshiftResult>();
-        _queue.add((send: send, answer: answer));
-        return answer.future;
+      case _State.starting || _State.started:
+        break;
     }
-  }
-
-  Future<AdshiftResult> _deliver(_PlatformCall send) async {
     try {
       final error = await send();
       return error == null
@@ -679,22 +663,6 @@ final class AdshiftImpl implements Adshift {
           : AdshiftResult.failure(errorFromMessage(error));
     } catch (thrown) {
       return AdshiftResult.failure(errorFromThrown(thrown));
-    }
-  }
-
-  void _flushQueue() {
-    final calls = List.of(_queue);
-    _queue.clear();
-    for (final call in calls) {
-      call.answer.complete(_deliver(call.send));
-    }
-  }
-
-  void _failQueue(AdshiftError error) {
-    final calls = List.of(_queue);
-    _queue.clear();
-    for (final call in calls) {
-      call.answer.complete(AdshiftResult.failure(error));
     }
   }
 

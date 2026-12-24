@@ -35,6 +35,7 @@ const adshiftMembers = [
   'void initialize(AdshiftConfig config)',
   'Future<AdshiftStartResult> start()',
   'void stop()',
+  'void logSession()',
   'bool get isStarted',
   'AdshiftInfo getInfo()',
   'void setCustomerUserId(String userId)',

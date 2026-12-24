@@ -53,6 +53,38 @@ class EventsTest : BridgeTest() {
     }
 
     @Test
+    fun `reports an event under the name of the install as a refused argument`() {
+        val answer = dartCalls { host.plugin.trackEvent(" App_Install ", emptyMap()) }
+        sdk.trackListener?.onError(SdkErrorCode.RESERVED_EVENT_NAME, "Event name reserved for the SDK: App_Install")
+        idle()
+
+        assertEquals(ErrorCodeMessage.INVALID_ARGUMENT, answer.value?.code)
+        assertEquals("52", answer.value?.nativeCode)
+        verify { AdShiftLib.trackEvent(" App_Install ", emptyMap(), any()) }
+    }
+
+    @Test
+    fun `answers a session of the app's own that the sdk did not send without an error`() {
+        for (name in listOf("app_open", " APP_Open ")) {
+            val answer = dartCalls { host.plugin.trackEvent(name, mapOf("screen" to "home")) }
+            sdk.trackListener?.onError(SdkErrorCode.RESERVED_EVENT_NAME, "No session sent: the app is not on screen")
+            idle()
+
+            assertNull(name, answer.value)
+        }
+        verify { AdShiftLib.trackEvent("app_open", mapOf("screen" to "home"), any()) }
+    }
+
+    @Test
+    fun `reports any other refusal of a session of the app's own`() {
+        val answer = dartCalls { host.plugin.trackEvent("app_open", emptyMap()) }
+        sdk.trackListener?.onError(SdkErrorCode.OPTED_OUT, "Device opted out of tracking")
+        idle()
+
+        assertEquals(ErrorCodeMessage.OPTED_OUT, answer.value?.code)
+    }
+
+    @Test
     fun `refuses an event before initialize`() {
         killProcess()
 

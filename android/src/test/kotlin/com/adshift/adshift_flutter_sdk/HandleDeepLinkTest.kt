@@ -114,16 +114,14 @@ class HandleDeepLinkTest : BridgeTest() {
     }
 
     @Test
-    fun `counts once a link an intent of another activity brought in the last two seconds`() {
+    fun `leaves a link an intent of another activity just brought to the sdk to count once`() {
         Host(linkIntent()).also { it.initialize() }
         val owner = Host()
 
         dartCalls { owner.plugin.handleDeepLink(LINK) }
-        assertEquals("within two seconds", listOf(LINK), sdk.forwardedLinks())
-        waitOutDedupWindow()
-        dartCalls { owner.plugin.handleDeepLink(LINK) }
 
-        assertEquals("afterwards", listOf(LINK, LINK), sdk.forwardedLinks())
+        // The SDK knows a link handed over twice within a few seconds; the plugin keeps no clock.
+        assertEquals(listOf(LINK, LINK), sdk.forwardedLinks())
     }
 
     @Test

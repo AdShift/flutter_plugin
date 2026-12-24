@@ -36,7 +36,7 @@ final class AdshiftFakeCall {
 
 /// An [Adshift] that calls no native code. It records every call, answers
 /// with the values set on it, and delivers the deep links a test emits. It
-/// checks no arguments and holds no calls back until [start].
+/// checks no arguments.
 final class AdshiftFake implements Adshift {
   static const _defaultStartResult = AdshiftStartResult.success(
     apiKeyValidationStatus: AdshiftApiKeyValidationStatus.pending,
@@ -110,6 +110,9 @@ final class AdshiftFake implements Adshift {
     _record('stop');
     _started = false;
   }
+
+  @override
+  void logSession() => _record('logSession');
 
   @override
   bool get isStarted => _started;

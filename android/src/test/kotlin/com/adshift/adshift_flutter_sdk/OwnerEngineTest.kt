@@ -31,6 +31,7 @@ class OwnerEngineTest : BridgeTest() {
         val link = dartCalls { background.handleDeepLink(LINK) }
         background.initialize(options())
         background.stop()
+        background.logSession()
         background.setCustomerUserId("user-1")
         background.setDebugEnabled(true)
         background.setAppOpenDebounceMs(1_000)

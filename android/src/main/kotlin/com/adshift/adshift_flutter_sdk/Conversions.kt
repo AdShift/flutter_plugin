@@ -3,6 +3,8 @@ package com.adshift.adshift_flutter_sdk
 import com.adshift.sdk.core.ASAdRevenueData
 import com.adshift.sdk.core.ASInAppEventParameterName
 import com.adshift.sdk.core.ASMediationNetwork
+import com.adshift.sdk.core.AdShiftStartResult
+import com.adshift.sdk.core.ApiKeyStatus
 import com.adshift.sdk.core.ConsentSnapshot
 import com.adshift.sdk.core.ConsentSource
 import com.adshift.sdk.core.deeplink.DeepLinkResult
@@ -14,6 +16,9 @@ internal object SdkErrorCode {
     const val OPTED_OUT = 12
     const val INVALID_API_KEY = 41
     const val QUEUE_FULL = 51
+
+    /** An event under a name that is the SDK's own: `app_install`, or an `app_open` it did not send. */
+    const val RESERVED_EVENT_NAME = 52
 }
 
 internal fun sdkError(code: Int, message: String) = ErrorMessage(
@@ -21,11 +26,29 @@ internal fun sdkError(code: Int, message: String) = ErrorMessage(
         SdkErrorCode.OPTED_OUT -> ErrorCodeMessage.OPTED_OUT
         SdkErrorCode.INVALID_API_KEY -> ErrorCodeMessage.INVALID_API_KEY
         SdkErrorCode.QUEUE_FULL -> ErrorCodeMessage.QUEUE_FULL
+        SdkErrorCode.RESERVED_EVENT_NAME -> ErrorCodeMessage.INVALID_ARGUMENT
         else -> ErrorCodeMessage.UNKNOWN
     },
     message = message,
     nativeCode = code.toString(),
 )
+
+/** Whether [name] is `app_open` as the SDK reads names: trimmed, in any case. */
+internal fun isAppOpen(name: String): Boolean = name.trim().equals("app_open", ignoreCase = true)
+
+internal fun ApiKeyStatus.toMessage() = when (this) {
+    ApiKeyStatus.PENDING -> KeyStatusMessage.PENDING
+    ApiKeyStatus.VALID -> KeyStatusMessage.VALID
+    ApiKeyStatus.INVALID -> KeyStatusMessage.INVALID
+}
+
+/** A start the SDK refused, as on a device that opted out, carries the SDK's code and words. */
+internal fun AdShiftStartResult.toMessage() =
+    if (started) {
+        StartMessage(success = true, keyStatus = apiKeyStatus.toMessage())
+    } else {
+        StartMessage(success = false, error = sdkError(errorCode ?: -1, message ?: "The SDK did not start"))
+    }
 
 /**
  * For an exception the SDK threw once initialized. It uses [IllegalArgumentException] both for a

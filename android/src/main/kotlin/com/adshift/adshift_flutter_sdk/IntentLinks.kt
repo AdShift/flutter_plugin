@@ -35,17 +35,6 @@ internal fun carriedLinkKeys(intent: Intent): Set<String> =
     extrasLinkKeys(intent) + setOfNotNull(dataLinkKey(intent))
 
 /**
- * The [linkKey]s of the links the SDK took from [intent] when handed it: the data of a view
- * Intent, and the links in the extras when it accepted a notification's link from them.
- */
-internal fun takenLinkKeys(intent: Intent, pushAccepted: Boolean): Set<String> {
-    val keys = linkedSetOf<String>()
-    if (intent.action == Intent.ACTION_VIEW) dataLinkKey(intent)?.let { keys += it }
-    if (pushAccepted) keys += extrasLinkKeys(intent)
-    return keys
-}
-
-/**
  * The [linkKey]s of the links in the extras of [intent], where a tapped notification carries its
  * link. Extras that cannot be read carry none.
  */

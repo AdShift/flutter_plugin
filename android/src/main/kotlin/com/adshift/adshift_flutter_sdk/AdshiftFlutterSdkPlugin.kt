@@ -9,7 +9,9 @@ import android.util.Log
 import com.adshift.sdk.core.AdShiftConsent
 import com.adshift.sdk.core.AdShiftLib
 import com.adshift.sdk.core.AdShiftRequestListener
+import com.adshift.sdk.core.AdShiftStartCallback
 import com.adshift.sdk.core.AdShiftThirdPartySharing
+import com.adshift.sdk.core.ApiKeyStatus
 import com.adshift.sdk.core.deeplink.DeepLinkResult
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
@@ -18,7 +20,6 @@ import io.flutter.plugin.common.PluginRegistry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Connects one Flutter engine to the AdShift SDK. The SDK runs once per process and answers to the
@@ -35,7 +36,6 @@ class AdshiftFlutterSdkPlugin :
     private companion object {
         const val STATE_LAUNCH_INTENT_FORWARDED = "com.adshift.launch_intent_forwarded"
         const val STATE_LAUNCH_PUSH_ACCEPTED = "com.adshift.launch_push_accepted"
-        const val START_VERDICT_TIMEOUT_MS = 5_000L
     }
 
     private val bridge = AdshiftBridge.shared
@@ -144,6 +144,19 @@ class AdshiftFlutterSdkPlugin :
         return true
     }
 
+    /** Sends the server's answer on the API key to Dart; false when Dart does not listen. */
+    internal fun send(verdict: ApiKeyStatus): Boolean {
+        val api = flutterApi?.takeIf { dartListening } ?: return false
+        bridge.scope.launch(Dispatchers.Main.immediate) {
+            try {
+                api.onApiKeyVerdict(verdict.toMessage())
+            } catch (e: Exception) {
+                Log.w(AdshiftBridge.TAG, "onApiKeyVerdict failed: ${e.javaClass.simpleName}")
+            }
+        }
+        return true
+    }
+
     override fun deepLinkListenerReady() {
         dartListening = true
         bridge.sendHeldResults()
@@ -154,37 +167,22 @@ class AdshiftFlutterSdkPlugin :
         dartListening = false
         val activity = activityBinding?.activity
         if (activity == null || !bridge.isOwner(this)) return notOwner()
-        return bridge.initialize(options, activity.applicationContext)
+        return bridge.initialize(options, activity)
     }
 
     /**
-     * Waits up to [START_VERDICT_TIMEOUT_MS] for the answer on the API key; without one, answers
-     * started with the key pending.
+     * Answers as soon as the SDK has started on the device, with what it knows about the API key
+     * then. The server's answer on the key comes later, through [send].
      */
     override suspend fun start(): StartMessage {
         refusal()?.let { return StartMessage(success = false, error = it) }
-        val verdict = CompletableDeferred<StartMessage>()
+        val answer = CompletableDeferred<StartMessage>()
         try {
-            AdShiftLib.start(object : AdShiftRequestListener {
-                override fun onSuccess() {
-                    verdict.complete(StartMessage(success = true, keyStatus = KeyStatusMessage.VALID))
-                }
-
-                override fun onError(code: Int, error: String) {
-                    verdict.complete(
-                        StartMessage(
-                            success = false,
-                            keyStatus = KeyStatusMessage.INVALID.takeIf { code == SdkErrorCode.INVALID_API_KEY },
-                            error = sdkError(code, error),
-                        )
-                    )
-                }
-            })
+            AdShiftLib.start(AdShiftStartCallback { result -> answer.complete(result.toMessage()) })
         } catch (e: Exception) {
             return StartMessage(success = false, error = thrownError(e))
         }
-        return withTimeoutOrNull(START_VERDICT_TIMEOUT_MS) { verdict.await() }
-            ?: StartMessage(success = true, keyStatus = KeyStatusMessage.PENDING)
+        return answer.await()
     }
 
     override fun stop() = queued("stop") { AdShiftLib.stop() }
@@ -249,8 +247,15 @@ class AdshiftFlutterSdkPlugin :
         AdShiftLib.refreshConsent().toMessage()
     }
 
-    override suspend fun trackEvent(name: String, values: Map<String, Any?>): ErrorMessage? =
-        track { listener -> AdShiftLib.trackEvent(name, values.withoutNulls(), listener) }
+    /**
+     * The app's own `app_open` is a session it reports itself. One the SDK did not send, for
+     * example inside the interval between sessions, was still taken: it is not an error.
+     */
+    override suspend fun trackEvent(name: String, values: Map<String, Any?>): ErrorMessage? {
+        val error = track { listener -> AdShiftLib.trackEvent(name, values.withoutNulls(), listener) }
+        val sessionNotSent = error?.nativeCode == SdkErrorCode.RESERVED_EVENT_NAME.toString() && isAppOpen(name)
+        return error.takeUnless { sessionNotSent }
+    }
 
     override suspend fun trackPurchase(
         productId: String,
@@ -289,6 +294,8 @@ class AdshiftFlutterSdkPlugin :
             thrownError(e)
         }
     }
+
+    override fun logSession() = queued("logSession") { AdShiftLib.logSession() }
 
     override fun getAdShiftDeviceId(): String? = sdk("getAdShiftDeviceId", null) {
         AdShiftLib.getAdShiftDeviceId()

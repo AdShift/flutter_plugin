@@ -33,14 +33,22 @@ abstract interface class Adshift {
   /// [AdshiftConfig.onError] and returned by [start].
   void initialize(AdshiftConfig config);
 
-  /// Starts measurement; call it on every launch. Tracking calls made earlier
-  /// wait for it. On Android the answer can take up to 5 seconds, so do not
-  /// await it before the first frame.
+  /// Starts measurement; call it on every launch. It answers as soon as the
+  /// SDK has started on the device, without waiting for the server. Events
+  /// tracked earlier are sent from here on. An API key the server rejects is
+  /// reported later, to [AdshiftConfig.onError].
   Future<AdshiftStartResult> start();
 
   /// Stops measurement until the next [start]. Tracking calls made meanwhile
   /// answer `NOT_STARTED`.
   void stop();
+
+  /// Records a session your app reports itself. The SDK records one by itself
+  /// whenever the app comes on screen, so call this only where it cannot see
+  /// that: an app the user does not open on screen. Call it after [start].
+  /// Nothing is recorded within the `app_open` debounce interval of the last
+  /// session, the SDK's own included.
+  void logSession();
 
   /// Whether [start] has succeeded and [stop] has not been called since.
   bool get isStarted;
@@ -100,8 +108,10 @@ abstract interface class Adshift {
   Future<AdshiftConsentSnapshot?> refreshConsent();
 
   /// Tracks an event. [values] may hold strings, numbers and booleans; use
-  /// `AdshiftEventParam` names for values reports should count. The names
-  /// `app_install` and `app_open` are reserved.
+  /// `AdshiftEventParam` names for values reports should count. An event
+  /// tracked before [start] is kept on the device, for up to 7 days, and sent
+  /// once [start] is called. The name `app_install` is refused; `app_open` is
+  /// a session your app reports itself, as with [logSession].
   Future<AdshiftResult> trackEvent(
     String eventName, {
     Map<String, Object>? values,
@@ -120,8 +130,7 @@ abstract interface class Adshift {
   /// [monetizationNetwork] is the ad network that served it, e.g. `admob`;
   /// [currency] an ISO 4217 code; [precision] what the network reported, e.g.
   /// `exact`. On iOS the keys `revenue`, `value` and `currency` in
-  /// [additionalParameters] are ignored. An impression above the limit also
-  /// answers success.
+  /// [additionalParameters] are ignored.
   Future<AdshiftResult> logAdRevenue({
     required String monetizationNetwork,
     required AdshiftMediationNetwork mediationNetwork,

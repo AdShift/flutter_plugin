@@ -125,6 +125,9 @@ class FakeHost extends AdshiftHostApi {
       _answer('logAdRevenue', [data], onTrack);
 
   @override
+  Future<void> logSession() => _done('logSession');
+
+  @override
   Future<String?> getAdShiftDeviceId() =>
       _answer('getAdShiftDeviceId', const [], () async => deviceId);
 

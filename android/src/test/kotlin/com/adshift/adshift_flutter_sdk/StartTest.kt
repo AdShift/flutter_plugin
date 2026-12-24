@@ -1,7 +1,12 @@
 package com.adshift.adshift_flutter_sdk
 
 import com.adshift.sdk.core.AdShiftLib
+import com.adshift.sdk.core.AdShiftRequestListener
+import com.adshift.sdk.core.AdShiftStartCallback
+import com.adshift.sdk.core.AdShiftStartResult
+import com.adshift.sdk.core.ApiKeyStatus
 import io.mockk.every
+import io.mockk.verify
 import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,91 +28,76 @@ class StartTest : BridgeTest() {
     }
 
     @Test
-    fun `reports a valid key when the sdk answers the start`() {
+    fun `answers as soon as the sdk has started, with the key not checked yet`() {
         val start = dartCalls { host.plugin.start() }
-        sdk.startListener?.onSuccess()
-        idle()
 
         assertTrue("success", start.value.success)
-        assertEquals(KeyStatusMessage.VALID, start.value.keyStatus)
+        assertEquals(KeyStatusMessage.PENDING, start.value.keyStatus)
         assertNull("error", start.value.error)
     }
 
     @Test
-    fun `reports an api key that was refused`() {
-        val start = dartCalls { host.plugin.start() }
-        sdk.startListener?.onError(SdkErrorCode.INVALID_API_KEY, "Invalid Dev Key")
-        idle()
+    fun `reports what the sdk knows about the key when it starts`() {
+        sdk.startResult = AdShiftStartResult(true, ApiKeyStatus.VALID)
+        val accepted = dartCalls { host.plugin.start() }
+        sdk.startResult = AdShiftStartResult(true, ApiKeyStatus.INVALID)
+        val rejected = dartCalls { host.plugin.start() }
 
-        assertFalse("success", start.value.success)
-        assertEquals(KeyStatusMessage.INVALID, start.value.keyStatus)
-        assertEquals(ErrorCodeMessage.INVALID_API_KEY, start.value.error?.code)
-        assertEquals("Invalid Dev Key", start.value.error?.message)
-        assertEquals("41", start.value.error?.nativeCode)
+        assertEquals(KeyStatusMessage.VALID, accepted.value.keyStatus)
+        // The SDK has started; that the server takes no data is told through the verdict.
+        assertTrue("success", rejected.value.success)
+        assertEquals(KeyStatusMessage.INVALID, rejected.value.keyStatus)
+        assertNull("error", rejected.value.error)
     }
 
     @Test
     fun `reports a device that opted out instead of a successful start`() {
+        sdk.startResult = AdShiftStartResult(false, ApiKeyStatus.PENDING, SdkErrorCode.OPTED_OUT, "Device opted out of tracking")
+
         val start = dartCalls { host.plugin.start() }
-        sdk.startListener?.onError(SdkErrorCode.OPTED_OUT, "Device opted out of tracking")
-        idle()
 
         assertFalse("success", start.value.success)
         assertNull("key status", start.value.keyStatus)
         assertEquals(ErrorCodeMessage.OPTED_OUT, start.value.error?.code)
+        assertEquals("Device opted out of tracking", start.value.error?.message)
+        assertEquals("12", start.value.error?.nativeCode)
     }
 
     @Test
-    fun `reports a full queue and any other code with the code the sdk gave`() {
-        val full = dartCalls { host.plugin.start() }
-        sdk.startListener?.onError(SdkErrorCode.QUEUE_FULL, "Event queue full")
-        val other = dartCalls { host.plugin.start() }
-        sdk.startListener?.onError(99, "Something else")
-        idle()
+    fun `reports a start the sdk refused for another reason with the code it gave`() {
+        sdk.startResult = AdShiftStartResult(false, ApiKeyStatus.PENDING, 99, "Something else")
+        val coded = dartCalls { host.plugin.start() }
+        sdk.startResult = AdShiftStartResult(false, ApiKeyStatus.PENDING)
+        val bare = dartCalls { host.plugin.start() }
 
-        assertEquals(ErrorCodeMessage.QUEUE_FULL, full.value.error?.code)
-        assertEquals(ErrorCodeMessage.UNKNOWN, other.value.error?.code)
-        assertEquals("99", other.value.error?.nativeCode)
-        assertFalse("success", other.value.success)
+        assertEquals(ErrorCodeMessage.UNKNOWN, coded.value.error?.code)
+        assertEquals("99", coded.value.error?.nativeCode)
+        assertFalse("success", bare.value.success)
+        assertEquals(ErrorCodeMessage.UNKNOWN, bare.value.error?.code)
     }
 
     @Test
-    fun `answers without a verdict rather than leaving the app waiting`() {
+    fun `starts without making the sdk ask the server about the key`() {
+        // The start that takes a listener and isStarted() both ask at once, also without a screen.
+        dartCalls { host.plugin.start() }
+
+        verify(exactly = 0) { AdShiftLib.start(any<AdShiftRequestListener>()) }
+        verify(exactly = 0) { AdShiftLib.isStarted() }
+    }
+
+    @Test
+    fun `sets no time limit of its own on the sdk's answer`() {
+        sdk.startResult = null
+
         val start = dartCalls { host.plugin.start() }
-        wait(Duration.ofMillis(4_999))
-        assertEquals("answers before the wait elapsed", 0, start.count)
+        wait(Duration.ofSeconds(60))
 
-        wait(Duration.ofMillis(1))
-
-        assertTrue("success", start.value.success)
-        assertEquals(KeyStatusMessage.PENDING, start.value.keyStatus)
-    }
-
-    @Test
-    fun `keeps the first answer when the sdk reports twice`() {
-        val start = dartCalls { host.plugin.start() }
-        sdk.startListener?.onSuccess()
-        sdk.startListener?.onError(SdkErrorCode.INVALID_API_KEY, "Invalid Dev Key")
-        wait(Duration.ofSeconds(5))
-
-        assertEquals("answers", 1, start.count)
-        assertTrue("success", start.value.success)
-    }
-
-    @Test
-    fun `keeps the answer it gave when the sdk reports after the wait`() {
-        val start = dartCalls { host.plugin.start() }
-        wait(Duration.ofSeconds(5))
-        sdk.startListener?.onError(SdkErrorCode.INVALID_API_KEY, "Invalid Dev Key")
-        idle()
-
-        assertEquals("answers", 1, start.count)
-        assertEquals(KeyStatusMessage.PENDING, start.value.keyStatus)
+        assertEquals("answers", 0, start.count)
     }
 
     @Test
     fun `reports what the sdk throws at start`() {
-        every { AdShiftLib.start(any()) } throws IllegalStateException("broken")
+        every { AdShiftLib.start(any<AdShiftStartCallback>()) } throws IllegalStateException("broken")
 
         val start = dartCalls { host.plugin.start() }
 
@@ -171,6 +161,24 @@ class StartTest : BridgeTest() {
             ),
             sdk.calls.takeLast(6),
         )
+    }
+
+    @Test
+    fun `runs a session the app reports in the order dart made the calls`() {
+        host.dart.call("start")
+        host.dart.call("logSession")
+        host.dart.call("stop")
+        idle()
+
+        assertEquals(listOf("start", "logSession", "stop"), sdk.calls.takeLast(3))
+    }
+
+    @Test
+    fun `ignores a session reported before initialize`() {
+        Host().plugin.logSession()
+        idle()
+
+        assertEquals(0, sdk.count("logSession"))
     }
 
     @Test

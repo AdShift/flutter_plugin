@@ -10,6 +10,8 @@ extension ErrorMessage {
     case AdShiftError.notStarted: code = .notStarted
     case AdShiftError.invalidAPIKey: code = .invalidApiKey
     case AdShiftError.trackingDisabled: code = .optedOut
+    // An event under a name that is the SDK's own, `app_install`.
+    case AdShiftError.invalidEvent: code = .invalidArgument
     default: code = .unknown
     }
     let nsError = error as NSError
@@ -21,7 +23,9 @@ extension ErrorMessage {
     )
   }
 
-  /// The answer to a tracking call; `nil` when the event was accepted.
+  /// The answer to a tracking call; `nil` when the SDK took the call. That
+  /// includes the app's own `app_open` the SDK did not send, for example
+  /// inside the interval between sessions, which it answers without an error.
   static func tracking(response: [String: Any]?, error: Error?) -> ErrorMessage? {
     if let error {
       return ErrorMessage(error)
@@ -34,12 +38,13 @@ extension ErrorMessage {
 }
 
 extension StartMessage {
-  /// A second `start` is a success. The key is validated in the background, so
-  /// a first answer usually says `pending`.
-  init(response: [String: Any]?, error: Error?) {
+  /// A second `start` is a success, with `knownKeyStatus`, what the SDK has
+  /// said about the key so far. The key is validated in the background, so a
+  /// first answer usually says `pending`.
+  init(response: [String: Any]?, error: Error?, knownKeyStatus: KeyStatusMessage?) {
     switch error {
     case AdShiftError.alreadyStarted?:
-      self.init(success: true)
+      self.init(success: true, keyStatus: knownKeyStatus ?? .pending)
     case let error?:
       self.init(success: false, error: ErrorMessage(error))
     case nil:

@@ -21,6 +21,11 @@ final class BridgeState {
   private var results = ResultBuffer<DeepLinkMessage>()
   private weak var listener: AdshiftFlutterSdkPlugin?
 
+  /// The server's latest answer on the API key; `nil` while there is none.
+  private(set) var keyStatus: KeyStatusMessage?
+  /// Whether `keyStatus` still has to reach the Dart side.
+  private var owesKeyStatus = false
+
   private init() {}
 
   private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
@@ -37,6 +42,12 @@ final class BridgeState {
       Adshift.shared.onDeepLinkReceived { [self] response in
         let message = DeepLinkMessage(response)
         results.add(message, isDeferred: message.isDeferred)
+        sendResults()
+      }
+      // Registering asks the server nothing: the listener only hears the answer.
+      Adshift.shared.onAPIKeyVerdict { [self] verdict in
+        keyStatus = verdict == .valid ? .valid : .invalid
+        owesKeyStatus = true
         sendResults()
       }
     }
@@ -103,6 +114,10 @@ final class BridgeState {
 
   private func sendResults() {
     guard let listener else { return }
+    if owesKeyStatus, let keyStatus {
+      owesKeyStatus = false
+      listener.send(keyStatus)
+    }
     results.takeAll().forEach(listener.send)
   }
 }

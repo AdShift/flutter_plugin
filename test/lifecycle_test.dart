@@ -286,19 +286,21 @@ void main() {
       expect(h.host.count('start'), 0);
     });
 
-    test('ends the tracking calls that were waiting', () async {
+    test('answers its tracking calls NOT_INITIALIZED', () async {
       final h = Harness();
       h.host.onInitialize = () async => notOwner();
+      h.host.onTrack = () async => notOwner();
 
       h.adshift.initialize(h.config);
-      final waiting = h.adshift.trackEvent('e');
+      // Made before the platform answered: the platform refuses it itself.
+      final early = h.adshift.trackEvent('e');
 
-      expect(await waiting, failsWith(AdshiftErrorCode.notInitialized));
+      expect(await early, failsWith(AdshiftErrorCode.notInitialized));
       expect(
         await h.adshift.trackEvent('later'),
         failsWith(AdshiftErrorCode.notInitialized),
       );
-      expect(h.host.count('trackEvent'), 0);
+      expect(h.host.argumentsOf('trackEvent').map((call) => call.first), ['e']);
     });
 
     test('keeps earlier settings for an initialize that is accepted', () async {
@@ -605,6 +607,133 @@ void main() {
         expect(h.errors, isEmpty);
       },
     );
+  });
+
+  group('the API key verdict', () {
+    test('reports a key the server rejects after start() answered', () async {
+      final h = Harness();
+      await h.initializeAndStart();
+      expect(h.errors, isEmpty);
+
+      h.keyVerdict(KeyStatusMessage.invalid);
+      h.keyVerdict(KeyStatusMessage.invalid);
+
+      expect(h.errorCodes, [AdshiftErrorCode.invalidApiKey]);
+      // The SDK stays started; it is the server that takes no data.
+      expect(h.adshift.isStarted, isTrue);
+    });
+
+    test('reports nothing for a key the server accepts', () async {
+      final h = Harness();
+      await h.initializeAndStart();
+
+      h.keyVerdict(KeyStatusMessage.valid);
+
+      expect(h.errors, isEmpty);
+    });
+
+    test('reports once a rejection start() already knew of', () async {
+      final h = Harness();
+      h.host.onStart = () async =>
+          StartMessage(success: true, keyStatus: KeyStatusMessage.invalid);
+      await h.initialize();
+
+      await h.adshift.start();
+      h.keyVerdict(KeyStatusMessage.invalid);
+
+      expect(h.errorCodes, [AdshiftErrorCode.invalidApiKey]);
+    });
+
+    test('reports a key rejected again after it was accepted', () async {
+      final h = Harness();
+      await h.initializeAndStart();
+
+      h.keyVerdict(KeyStatusMessage.invalid);
+      h.keyVerdict(KeyStatusMessage.valid);
+      h.keyVerdict(KeyStatusMessage.invalid);
+
+      expect(h.errorCodes, [
+        AdshiftErrorCode.invalidApiKey,
+        AdshiftErrorCode.invalidApiKey,
+      ]);
+    });
+
+    test('reports the rejection again at a start() after stop()', () async {
+      final h = Harness();
+      h.host.onStart = () async =>
+          StartMessage(success: true, keyStatus: KeyStatusMessage.invalid);
+      await h.initialize();
+
+      await h.adshift.start();
+      h.adshift.stop();
+      await h.adshift.start();
+
+      expect(h.errorCodes, [
+        AdshiftErrorCode.invalidApiKey,
+        AdshiftErrorCode.invalidApiKey,
+      ]);
+    });
+
+    test('survives an onError that throws at the verdict', () async {
+      final h = Harness();
+      await h.initialize(
+        AdshiftConfig(
+          apiKey: 'key-123',
+          onError: (_) => throw StateError('handler failure'),
+        ),
+      );
+      await h.adshift.start();
+
+      h.keyVerdict(KeyStatusMessage.invalid);
+
+      expect(h.logs.last, contains('handler failure'));
+    });
+  });
+
+  group('logSession', () {
+    test('is skipped before initialize', () {
+      final h = Harness();
+
+      h.adshift.logSession();
+
+      expect(h.host.calls, isEmpty);
+      expect(h.logs.single, contains('NOT_INITIALIZED'));
+    });
+
+    test('reaches the SDK before and after start()', () async {
+      final h = Harness();
+      await h.initialize();
+
+      // Whether a session is recorded now is the SDK's to decide.
+      h.adshift.logSession();
+      await h.adshift.start();
+      h.adshift.logSession();
+
+      expect(h.host.count('logSession'), 2);
+      expect(h.errors, isEmpty);
+    });
+
+    test('is skipped and reported after stop()', () async {
+      final h = Harness();
+      await h.initializeAndStart();
+      h.adshift.stop();
+
+      h.adshift.logSession();
+
+      expect(h.host.count('logSession'), 0);
+      expect(h.errorCodes, [AdshiftErrorCode.notStarted]);
+    });
+
+    test('reports a platform failure instead of throwing', () async {
+      final h = Harness();
+      await h.initializeAndStart();
+      h.host.failure = PlatformException(code: 'E', message: 'lost');
+
+      h.adshift.logSession();
+      await settle();
+
+      expect(h.errorCodes, [AdshiftErrorCode.unknown]);
+    });
   });
 
   group('stop and isStarted', () {

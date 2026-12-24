@@ -67,6 +67,23 @@ class InitializeTest : BridgeTest() {
     }
 
     @Test
+    fun `tells the sdk that its activity is on screen`() {
+        Host().initialize()
+
+        assertEquals(1, sdk.attachedActivities.size)
+    }
+
+    @Test
+    fun `forwards links when telling the sdk about the activity fails`() {
+        every { AdShiftLib.attachActivity(any()) } throws IllegalStateException("broken")
+        val host = Host(linkIntent())
+
+        assertNull(host.initialize())
+
+        assertEquals(listOf(LINK), sdk.forwardedLinks())
+    }
+
+    @Test
     fun `names the plugin on every initialize`() {
         val host = Host()
 
@@ -170,15 +187,11 @@ class InitializeTest : BridgeTest() {
         val host = Host(linkIntent())
         host.initialize(options(collectOaid = true))
         val firstStart = dartCalls { host.plugin.start() }
-        sdk.startListener?.onSuccess()
-        idle()
         assertTrue("first start", firstStart.value.success)
 
         // A hot restart: the engine, its plugin instance and the Activity stay, Dart starts over.
         assertNull(host.initialize(options(collectOaid = true)))
         val secondStart = dartCalls { host.plugin.start() }
-        sdk.startListener?.onSuccess()
-        idle()
 
         assertTrue("second start", secondStart.value.success)
         assertEquals("sdk created", 1, sdk.count("initSdk"))

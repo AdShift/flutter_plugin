@@ -1,9 +1,9 @@
 import 'adshift_error.dart';
 
-/// How far the API key check had got when `start()` answered.
+/// What the SDK knew about the API key when `start()` answered.
 ///
-/// Android waits up to 5 seconds for the check before it answers. iOS answers
-/// before the key is checked, so there the status is usually [pending].
+/// `start()` does not wait for the server, so the status is usually
+/// [pending], and [valid] when the key was accepted within the last day.
 enum AdshiftApiKeyValidationStatus {
   /// Not checked yet; needs no action.
   pending,
@@ -17,13 +17,11 @@ enum AdshiftApiKeyValidationStatus {
 
 /// The answer of `Adshift.instance.start()`.
 ///
-/// [success] says whether the SDK started on the device. A rejected API key
-/// shows differently on each platform. On Android `start()` fails with
-/// `INVALID_API_KEY`. On iOS `start()` usually answers `pending`, so a rejected
-/// key is usually not reported to the app: check the debug log while
-/// integrating. It is reported, as `invalid` here and as `INVALID_API_KEY` to
-/// `AdshiftConfig.onError`, when the SDK already knows the verdict, for
-/// example at a `start()` after `stop()` in the same run.
+/// [success] says whether the SDK started on the device, not whether the
+/// server accepted the API key. A rejected key is reported to
+/// `AdshiftConfig.onError` as `INVALID_API_KEY` once the server has answered,
+/// on both platforms; it is [AdshiftApiKeyValidationStatus.invalid] here only
+/// when the SDK knew it already.
 final class AdshiftStartResult {
   /// The SDK started.
   const AdshiftStartResult.success({this.apiKeyValidationStatus})
@@ -53,7 +51,7 @@ final class AdshiftStartResult {
 /// The answer of `trackEvent()`, `trackPurchase()` and `logAdRevenue()`.
 ///
 /// Success means the SDK accepted the call, not that the data was delivered
-/// yet. For ad revenue, an impression above the limit also answers success.
+/// yet.
 final class AdshiftResult {
   /// The call was accepted.
   const AdshiftResult.success() : error = null;

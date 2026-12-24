@@ -137,6 +137,7 @@ void main() {
     await fake.getAdShiftDeviceId();
     await fake.handleDeepLink(url);
     await fake.handlePushNotification({'as_push_link': 'x'});
+    fake.logSession();
     fake.stop();
 
     expect(
@@ -187,6 +188,7 @@ void main() {
         'handlePushNotification': {
           'payload': {'as_push_link': 'x'},
         },
+        'logSession': <String, Object?>{},
         'stop': <String, Object?>{},
       },
     );
@@ -195,7 +197,7 @@ void main() {
       'setCustomerUserId',
       'setDebugEnabled',
     ]);
-    expect(fake.calls, hasLength(24));
+    expect(fake.calls, hasLength(25));
     expect('${fake.calls.last}', 'AdshiftFakeCall(stop, {})');
   });
 
