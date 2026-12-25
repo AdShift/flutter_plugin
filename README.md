@@ -218,7 +218,7 @@ Adshift.instance.logSession();
 ```
 
 - **Most apps never call it.** It is for an app that goes on working after the user has left the screen, such as a player or a tracker, and reports that use as a session.
-- **Call it from the isolate that shows your app.** Like every other call, it does nothing in [another engine](#one-engine), such as a background message handler. It works while the app is in the background.
+- **Call it from the isolate that shows your app.** Like every other call, it does nothing in [another engine](#one-engine), such as a background message handler. It works while the app is in the background, as long as its screen was not closed: on Android the plugin needs the app's Activity.
 - **Do not call it at launch.** The SDK records that session itself, and a call right after `start()` records nothing.
 - Call it after `start()`. Nothing is recorded within `appOpenDebounceMs` of the last session, the SDK's own included, nor on a first launch before the install has been recorded. The call returns nothing; after `stop()` it is reported to `onError` as `NOT_STARTED`.
 

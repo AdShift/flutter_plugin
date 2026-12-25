@@ -91,6 +91,10 @@ final class AdshiftImpl implements Adshift {
 
   /// Set until the platform has answered `initialize()`.
   Future<void>? _initializing;
+
+  /// The settings of an `initialize()` the platform has not answered yet. A
+  /// setting made meanwhile is kept in them too: a refusal puts them back.
+  _PendingSettings? _unconfirmed;
   Future<AdshiftStartResult>? _startInFlight;
 
   /// One per start attempt, so a superseded attempt cannot touch the state.
@@ -135,6 +139,7 @@ final class AdshiftImpl implements Adshift {
     _state = _State.initialized;
     _pending = _PendingSettings();
     _applySettings(settings);
+    _unconfirmed = settings;
     _initializing = _awaitInitialize(reply, settings);
   }
 
@@ -150,6 +155,7 @@ final class AdshiftImpl implements Adshift {
       error = errorFromThrown(thrown);
     }
     _initializing = null;
+    _unconfirmed = null;
     if (error == null) {
       _send(_host.deepLinkListenerReady);
       return;
@@ -638,6 +644,7 @@ final class AdshiftImpl implements Adshift {
     if (_state == _State.uninitialized) {
       keep(_pending);
     } else {
+      if (_unconfirmed case final settings?) keep(settings);
       _send(send);
     }
   }

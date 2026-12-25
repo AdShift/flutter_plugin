@@ -303,6 +303,30 @@ void main() {
       expect(h.host.argumentsOf('trackEvent').map((call) => call.first), ['e']);
     });
 
+    test('keeps a setting made while the platform was still answering the '
+        'initialize it refused', () async {
+      final h = Harness();
+      h.adshift.setCustomerUserId('user-1');
+      h.host.onInitialize = () async => notOwner();
+
+      h.adshift.initialize(h.config);
+      // Made before the refusal arrives; it must not be lost with it.
+      h.adshift
+        ..setCustomerUserId('user-2')
+        ..addPushNotificationDeepLinkPath(['data', 'link']);
+      await settle();
+
+      h.host.onInitialize = () async => null;
+      await h.initialize();
+
+      expect(h.host.argumentsOf('setCustomerUserId').last, ['user-2']);
+      final accepted =
+          h.host.argumentsOf('initialize').last.single as InitializeMessage;
+      expect(accepted.pushDeepLinkPaths, [
+        ['data', 'link'],
+      ]);
+    });
+
     test('keeps earlier settings for an initialize that is accepted', () async {
       final h = Harness();
       h.adshift.setCustomerUserId('user-1');

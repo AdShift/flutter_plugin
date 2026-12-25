@@ -85,6 +85,17 @@ class InitializeTest : BridgeTest() {
     }
 
     @Test
+    fun `takes the api key of the first initialize it accepts, not of one it refused`() {
+        // An engine without a screen is refused before its key is looked at.
+        BackgroundEngine().plugin.initialize(options().copy(apiKey = "a-key-from-the-background"))
+
+        assertNull(Host().initialize())
+
+        verify(exactly = 1) { AdShiftLib.initSdk(any(), API_KEY) }
+        assertEquals(emptyList<String>(), ShadowLog.getLogsForTag(AdshiftBridge.TAG).map { it.msg })
+    }
+
+    @Test
     fun `tells the sdk that its activity is on screen`() {
         Host().initialize()
 
