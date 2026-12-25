@@ -161,6 +161,7 @@ abstract class AdshiftHostApi {
   void stop();
 
   void setCustomerUserId(String userId);
+  void setPartnerUserId(String partner, String? userId);
   void setDebugEnabled(bool enabled);
   void setAppOpenDebounceMs(int ms);
   void setBrandedDomains(List<String> domains);
@@ -190,6 +191,8 @@ abstract class AdshiftHostApi {
   @async
   ErrorMessage? logAdRevenue(AdRevenueMessage data);
 
+  void logSession();
+
   String? getAdShiftDeviceId();
 
   @async
@@ -209,4 +212,7 @@ abstract class AdshiftHostApi {
 @FlutterApi()
 abstract class AdshiftFlutterApi {
   void onDeepLink(DeepLinkMessage link);
+
+  /// The server's answer on the API key: `valid` or `invalid`.
+  void onApiKeyVerdict(KeyStatusMessage status);
 }

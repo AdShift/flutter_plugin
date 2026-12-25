@@ -6,10 +6,15 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import com.adshift.sdk.core.AdShiftApiKeyVerdictListener
 import com.adshift.sdk.core.AdShiftLib
 import com.adshift.sdk.core.AdShiftRequestListener
+import com.adshift.sdk.core.AdShiftStartCallback
+import com.adshift.sdk.core.AdShiftStartResult
+import com.adshift.sdk.core.ApiKeyStatus
 import com.adshift.sdk.core.ConsentSnapshot
 import com.adshift.sdk.core.ConsentSource
 import com.adshift.sdk.core.deeplink.DeepLinkListener
@@ -75,9 +80,6 @@ fun idle() = shadowOf(Looper.getMainLooper()).idle()
 /** Lets [duration] pass, running what falls due on the main thread. */
 fun wait(duration: Duration) = shadowOf(Looper.getMainLooper()).idleFor(duration)
 
-/** Past the two seconds in which a link from any Intent and the same link from the app count once. */
-fun waitOutDedupWindow() = wait(Duration.ofMillis(2_001))
-
 fun options(
     autoHandleDeepLinks: Boolean? = null,
     testMode: Boolean? = null,
@@ -127,8 +129,15 @@ class FakeSdk {
     val pushPayloads = mutableListOf<Map<String, Any?>>()
 
     var deepLinkListener: DeepLinkListener? = null
-    var startListener: AdShiftRequestListener? = null
+    var verdictListener: AdShiftApiKeyVerdictListener? = null
+    var verdictListenersSet = 0
     var trackListener: AdShiftRequestListener? = null
+
+    /** What the SDK answers a start with; null leaves the start unanswered. */
+    var startResult: AdShiftStartResult? = AdShiftStartResult(true, ApiKeyStatus.PENDING)
+
+    /** The Activities handed over as on screen. */
+    val attachedActivities = mutableListOf<Activity>()
 
     fun install() {
         mockkStatic(AdShiftLib::class)
@@ -137,6 +146,11 @@ class FakeSdk {
             calls += "setDeepLinkListener"
             deepLinkListener = firstArg()
         }
+        every { AdShiftLib.setApiKeyVerdictListener(any()) } answers {
+            verdictListenersSet++
+            verdictListener = firstArg()
+        }
+        every { AdShiftLib.attachActivity(any()) } answers { attachedActivities += firstArg<Activity>() }
         every { AdShiftLib.setWrapper(any()) } answers { calls += "setWrapper" }
         every { AdShiftLib.setDebugLog(any()) } answers { calls += "setDebugLog" }
         every { AdShiftLib.setAppOpenDebounceMs(any()) } answers { calls += "setAppOpenDebounceMs" }
@@ -162,12 +176,16 @@ class FakeSdk {
             calls += "handleAppLinkIntent"
             links += firstArg<Intent?>()?.dataString
         }
-        every { AdShiftLib.start(any()) } answers {
+        // As the SDK does: it answers in a later turn of the main thread.
+        every { AdShiftLib.start(any<AdShiftStartCallback>()) } answers {
             calls += "start"
-            startListener = firstArg()
+            val callback = firstArg<AdShiftStartCallback>()
+            startResult?.let { result -> Handler(Looper.getMainLooper()).post { callback.onStarted(result) } }
         }
         every { AdShiftLib.stop() } answers { calls += "stop" }
+        every { AdShiftLib.logSession() } answers { calls += "logSession" }
         every { AdShiftLib.setCustomerUserId(any()) } answers { calls += "setCustomerUserId" }
+        every { AdShiftLib.setPartnerUserId(any(), any()) } answers { calls += "setPartnerUserId" }
         every { AdShiftLib.setOaidData(any()) } answers { calls += "setOaidData" }
         every { AdShiftLib.setConsentData(any()) } answers { calls += "setConsentData" }
         every { AdShiftLib.enableTCFDataCollection(any()) } answers { calls += "enableTCFDataCollection" }
@@ -208,6 +226,9 @@ class FakeDart : BinaryMessenger {
 
     val deepLinks = mutableListOf<DeepLinkMessage>()
 
+    /** The answers on the API key this side was sent. */
+    val keyVerdicts = mutableListOf<KeyStatusMessage>()
+
     val links: List<String?> get() = deepLinks.map { it.deepLink }
 
     /** Calls a bridge method through its channel, as Dart does. */
@@ -221,8 +242,11 @@ class FakeDart : BinaryMessenger {
 
     override fun send(channel: String, message: ByteBuffer?, callback: BinaryMessenger.BinaryReply?) {
         message!!.flip()
-        val arguments = AdshiftFlutterApi.codec.decodeMessage(message) as List<*>
-        deepLinks += arguments.single() as DeepLinkMessage
+        when (val argument = (AdshiftFlutterApi.codec.decodeMessage(message) as List<*>).single()) {
+            is DeepLinkMessage -> deepLinks += argument
+            is KeyStatusMessage -> keyVerdicts += argument
+            else -> error("unexpected message on $channel")
+        }
         val reply = AdshiftFlutterApi.codec.encodeMessage(listOf(null))!!
         reply.flip()
         callback?.reply(reply)

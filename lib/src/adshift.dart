@@ -30,17 +30,27 @@ abstract interface class Adshift {
 
   /// Sets the SDK up. Call it once, as early as possible; the first config is
   /// kept and later calls are ignored. An unusable config is reported through
-  /// [AdshiftConfig.onError] and returned by [start].
+  /// [AdshiftConfig.onError] and returned by [start]. The API key of the first
+  /// call stays in use until the app restarts, also over a hot restart.
   void initialize(AdshiftConfig config);
 
-  /// Starts measurement; call it on every launch. Tracking calls made earlier
-  /// wait for it. On Android the answer can take up to 5 seconds, so do not
-  /// await it before the first frame.
+  /// Starts measurement; call it on every launch. It answers as soon as the
+  /// SDK has started on the device, without waiting for the server. Events
+  /// tracked earlier are sent from here on. An API key the server rejects is
+  /// reported later, to [AdshiftConfig.onError].
   Future<AdshiftStartResult> start();
 
   /// Stops measurement until the next [start]. Tracking calls made meanwhile
   /// answer `NOT_STARTED`.
   void stop();
+
+  /// Records a session your app reports itself. The SDK records one by itself
+  /// whenever the app comes on screen, so most apps never call this: it is for
+  /// an app that goes on working after the user has left the screen. Call it
+  /// after [start] and not at launch, from the isolate that shows the app.
+  /// Nothing is recorded within the `app_open` debounce interval of the last
+  /// session, the SDK's own included.
+  void logSession();
 
   /// Whether [start] has succeeded and [stop] has not been called since.
   bool get isStarted;
@@ -51,6 +61,13 @@ abstract interface class Adshift {
   /// Sets your own user id; may be called at any time, also before
   /// [initialize]. Set it on every launch.
   void setCustomerUserId(String userId);
+
+  /// Passes the ID a partner's SDK gives the user, for a partner integration
+  /// that asks for it, under the [partner] name its page gives. Call it on
+  /// every launch, as soon as you have the ID, before or after [start], and
+  /// again when the ID changes. A null or empty [userId] removes the
+  /// partner's ID from later events.
+  void setPartnerUserId(String partner, String? userId);
 
   /// Turns verbose SDK logging on or off.
   void setDebugEnabled(bool enabled);
@@ -100,8 +117,11 @@ abstract interface class Adshift {
   Future<AdshiftConsentSnapshot?> refreshConsent();
 
   /// Tracks an event. [values] may hold strings, numbers and booleans; use
-  /// `AdshiftEventParam` names for values reports should count. The names
-  /// `app_install` and `app_open` are reserved.
+  /// `AdshiftEventParam` names for values reports should count. An event
+  /// tracked before [start] is kept on the device and sent once [start] is
+  /// called: the latest 100 events, for up to 7 days. The name `app_install`
+  /// is refused; `app_open` is a session your app reports itself, as with
+  /// [logSession].
   Future<AdshiftResult> trackEvent(
     String eventName, {
     Map<String, Object>? values,
@@ -120,8 +140,8 @@ abstract interface class Adshift {
   /// [monetizationNetwork] is the ad network that served it, e.g. `admob`;
   /// [currency] an ISO 4217 code; [precision] what the network reported, e.g.
   /// `exact`. On iOS the keys `revenue`, `value` and `currency` in
-  /// [additionalParameters] are ignored. An impression above the limit also
-  /// answers success.
+  /// [additionalParameters] are ignored. An impression above 10 USD is sent
+  /// but not counted as ad revenue.
   Future<AdshiftResult> logAdRevenue({
     required String monetizationNetwork,
     required AdshiftMediationNetwork mediationNetwork,

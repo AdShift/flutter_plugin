@@ -12,9 +12,11 @@ final Map<String, FutureOr<void> Function(Adshift sdk)> everyMember = {
   'initialize': (sdk) => sdk.initialize(const AdshiftConfig(apiKey: 'other')),
   'start': (sdk) => sdk.start(),
   'stop': (sdk) => sdk.stop(),
+  'logSession': (sdk) => sdk.logSession(),
   'isStarted': (sdk) => sdk.isStarted,
   'getInfo': (sdk) => sdk.getInfo(),
   'setCustomerUserId': (sdk) => sdk.setCustomerUserId('user-1'),
+  'setPartnerUserId': (sdk) => sdk.setPartnerUserId('partner_name', 'id-1'),
   'setDebugEnabled': (sdk) => sdk.setDebugEnabled(true),
   'setAppOpenDebounceMs': (sdk) => sdk.setAppOpenDebounceMs(5000),
   'setBrandedDomains': (sdk) => sdk.setBrandedDomains(['links.example.com']),
@@ -54,6 +56,7 @@ final Map<String, FutureOr<void> Function(Adshift sdk)> everyMember = {
 final Map<String, FutureOr<void> Function(Adshift sdk)> refusedCalls = {
   'initialize': (sdk) => sdk.initialize(const AdshiftConfig(apiKey: '')),
   'setCustomerUserId': (sdk) => sdk.setCustomerUserId(''),
+  'setPartnerUserId': (sdk) => sdk.setPartnerUserId(' ', 'id-1'),
   'setAppOpenDebounceMs': (sdk) => sdk.setAppOpenDebounceMs(-1),
   'setBrandedDomains': (sdk) => sdk.setBrandedDomains(['']),
   'setMetaAppId': (sdk) => sdk.setMetaAppId(''),
@@ -80,7 +83,7 @@ final Map<String, FutureOr<void> Function(Adshift sdk)> refusedCalls = {
 };
 
 /// What [call] throws: at once, through its future, or later where nobody
-/// awaits it. A call that waits for `start()` is not waited for.
+/// awaits it.
 Future<List<Object>> errorsOf(FutureOr<void> Function() call) async {
   final errors = <Object>[];
   await runZonedGuarded(() async {
@@ -192,13 +195,13 @@ void main() {
     }
   });
 
-  test('nothing throws while calls wait for a start that fails', () async {
+  test('nothing throws for calls made before a start that fails', () async {
     final h = Harness();
     await h.initialize(throwingConfig);
     h.host.failure = PlatformException(code: 'channel-error');
 
     final errors = await errorsOf(() async {
-      final waiting = [
+      final early = [
         h.adshift.trackEvent('e'),
         h.adshift.trackPurchase(
           productId: 'p',
@@ -209,7 +212,7 @@ void main() {
       ];
       await h.adshift.start();
       h.adshift.stop();
-      await Future.wait(waiting);
+      await Future.wait(early);
     });
 
     expect(errors, isEmpty);

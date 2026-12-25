@@ -1,8 +1,6 @@
 import 'dart:async';
 
 import 'package:adshift_flutter_sdk/adshift_flutter_sdk.dart';
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/harness.dart';
@@ -56,7 +54,7 @@ void main() {
       expect(await adRevenue(h), failsWith(AdshiftErrorCode.notInitialized));
     });
 
-    test('holds calls until start succeeds and sends them in order', () async {
+    test('hands calls to the SDK at once, in order, and warns once', () async {
       final h = Harness();
       await h.initialize();
       h.host.calls.clear();
@@ -66,15 +64,9 @@ void main() {
         purchase(h),
         adRevenue(h, revenue: 0.01),
       ];
-      await settle();
-      expect(h.host.calls, isEmpty);
-      expect(h.logs.single, contains('queued until start()'));
 
-      await h.adshift.start();
-
-      expect(await Future.wait(answers), everyElement(succeeds));
+      // The SDK keeps them until start(); the plugin holds nothing back.
       expect(h.host.calls, [
-        ['start'],
         [
           'trackEvent',
           'first',
@@ -91,6 +83,20 @@ void main() {
           ),
         ],
       ]);
+      expect(await Future.wait(answers), everyElement(succeeds));
+      expect(h.logs.single, contains('before start()'));
+    });
+
+    test('does not warn once start() was called', () async {
+      final h = Harness();
+      await h.initialize();
+
+      final starting = h.adshift.start();
+      await h.adshift.trackEvent('during');
+      await starting;
+      await h.adshift.trackEvent('after');
+
+      expect(h.logs, isEmpty);
     });
 
     test('sends the values as they were when the call was made', () async {
@@ -100,7 +106,6 @@ void main() {
 
       final answer = h.adshift.trackEvent('e', values: values);
       values['b'] = 2;
-      await h.adshift.start();
       await answer;
 
       expect(h.host.argumentsOf('trackEvent').single, [
@@ -109,130 +114,74 @@ void main() {
       ]);
     });
 
-    test('answers QUEUE_FULL beyond 100 waiting calls', () async {
+    test('holds no call back, however many are made', () async {
       final h = Harness();
       await h.initialize();
 
-      final waiting = [
-        for (var i = 0; i < 100; i++) h.adshift.trackEvent('e$i'),
+      final answers = [
+        for (var i = 0; i < 150; i++) h.adshift.trackEvent('e$i'),
       ];
-      expect(
-        await h.adshift.trackEvent('overflow'),
-        failsWith(AdshiftErrorCode.queueFull),
-      );
-      await h.adshift.start();
 
-      expect(await Future.wait(waiting), everyElement(succeeds));
-      expect(h.host.argumentsOf('trackEvent').map((call) => call.first), [
-        for (var i = 0; i < 100; i++) 'e$i',
-      ]);
+      expect(await Future.wait(answers), everyElement(succeeds));
+      expect(h.host.count('trackEvent'), 150);
     });
 
-    for (final (code, expected) in [
-      (ErrorCodeMessage.invalidApiKey, AdshiftErrorCode.invalidApiKey),
-      (ErrorCodeMessage.optedOut, AdshiftErrorCode.optedOut),
-      (ErrorCodeMessage.notInitialized, AdshiftErrorCode.notInitialized),
-    ]) {
-      test('ends waiting calls when start fails with '
-          '${expected.wireName}', () async {
-        final h = Harness();
-        h.host.onStart = () async => failedStart(code, 'rejected');
-        await h.initialize();
-
-        final waiting = h.adshift.trackEvent('e');
-        await h.adshift.start();
-        final result = await waiting;
-
-        // Retrying cannot fix this one, so the call must not keep waiting.
-        expect(result, failsWith(expected));
-        expect(result.error!.message, 'rejected');
-        expect(h.host.count('trackEvent'), 0);
-      });
-
-      test('answers calls made after start failed with '
-          '${expected.wireName}, until the next attempt', () async {
-        final h = Harness();
-        var attempts = 0;
-        h.host.onStart = () async => ++attempts == 1
-            ? failedStart(code, 'rejected')
-            : StartMessage(success: true);
-        await h.initialize();
-        await h.adshift.start();
-
-        // The app may never call start() again, so these must not wait for it.
-        const soon = Duration(seconds: 1);
-        expect(
-          await h.adshift.trackEvent('e').timeout(soon),
-          failsWith(expected),
-        );
-        expect(await purchase(h).timeout(soon), failsWith(expected));
-        expect(await adRevenue(h).timeout(soon), failsWith(expected));
-        expect(h.host.count('trackEvent'), 0);
-
-        await h.adshift.start();
-        expect(await h.adshift.trackEvent('e'), succeeds);
-        expect(h.host.count('trackEvent'), 1);
-      });
-    }
-
-    test('keeps waiting calls when start fails for another reason', () async {
+    test('keeps handing calls over after a start that failed', () async {
       final h = Harness();
-      var attempts = 0;
-      h.host.onStart = () async => ++attempts == 1
-          ? failedStart(ErrorCodeMessage.unknown, 'offline')
-          : StartMessage(success: true);
+      h.host.onStart = () async =>
+          failedStart(ErrorCodeMessage.optedOut, 'tracking disabled');
       await h.initialize();
-
-      final waiting = h.adshift.trackEvent('e');
-      await h.adshift.start();
-      expect(h.host.count('trackEvent'), 0);
       await h.adshift.start();
 
-      expect(await waiting, succeeds);
+      // What becomes of the event is the SDK's to say.
+      h.host.onTrack = () async => ErrorMessage(
+        code: ErrorCodeMessage.optedOut,
+        message: 'tracking disabled',
+      );
+
+      expect(
+        await h.adshift.trackEvent('e'),
+        failsWith(AdshiftErrorCode.optedOut),
+      );
       expect(h.host.count('trackEvent'), 1);
     });
 
-    test('keeps waiting calls when the platform start throws', () async {
-      final h = Harness();
-      await h.initialize();
-      h.host.failure = PlatformException(code: 'E');
-
-      final waiting = h.adshift.trackEvent('e');
-      await h.adshift.start();
-      h.host.failure = null;
-      await h.adshift.start();
-
-      expect(await waiting, succeeds);
-    });
-
-    test('ends waiting calls when stop() interrupts a start', () async {
+    test('keeps the calls made before a stop() that interrupts '
+        'a start', () async {
       final h = Harness();
       final platformStart = Completer<StartMessage>();
       h.host.onStart = () => platformStart.future;
       await h.initialize();
 
-      final waiting = h.adshift.trackEvent('e');
+      final early = h.adshift.trackEvent('e');
       final starting = h.adshift.start();
       h.adshift.stop();
       platformStart.complete(StartMessage(success: true));
       await starting;
 
-      expect(await waiting, failsWith(AdshiftErrorCode.notStarted));
+      expect(await early, succeeds);
+      expect(
+        await h.adshift.trackEvent('late'),
+        failsWith(AdshiftErrorCode.notStarted),
+      );
+      expect(h.host.argumentsOf('trackEvent').map((call) => call.first), ['e']);
     });
 
-    test('answers NOT_STARTED after stop, to waiting calls too', () async {
+    test('answers NOT_STARTED after stop', () async {
       final h = Harness();
       await h.initialize();
 
-      final waiting = h.adshift.trackEvent('waiting');
+      final early = h.adshift.trackEvent('early');
       h.adshift.stop();
 
-      expect(await waiting, failsWith(AdshiftErrorCode.notStarted));
+      expect(await early, succeeds);
       expect(
         await h.adshift.trackEvent('after'),
         failsWith(AdshiftErrorCode.notStarted),
       );
-      expect(h.host.count('trackEvent'), 0);
+      expect(await purchase(h), failsWith(AdshiftErrorCode.notStarted));
+      expect(await adRevenue(h), failsWith(AdshiftErrorCode.notStarted));
+      expect(h.host.count('trackEvent'), 1);
     });
   });
 
@@ -285,8 +234,6 @@ void main() {
       for (final answer in [
         h.adshift.trackEvent(''),
         h.adshift.trackEvent('  '),
-        h.adshift.trackEvent('app_open'),
-        h.adshift.trackEvent(' App_Install '),
         h.adshift.trackEvent('e', values: {'nested': <String, Object>{}}),
         h.adshift.trackEvent('e', values: {'list': <Object>[]}),
         h.adshift.trackEvent('e', values: {'when': DateTime(2026)}),
@@ -301,6 +248,28 @@ void main() {
         await h.adshift.trackEvent('e', values: {'s': 'x', 'i': 1, 'd': 1.5}),
         succeeds,
       );
+    });
+
+    test('leaves the names app_open and app_install to the SDK', () async {
+      final h = Harness();
+      await h.initializeAndStart();
+
+      // A session the app reports itself.
+      expect(await h.adshift.trackEvent('app_open'), succeeds);
+
+      h.host.onTrack = () async => ErrorMessage(
+        code: ErrorCodeMessage.invalidArgument,
+        message: 'reserved',
+        nativeCode: '52',
+      );
+      final refused = await h.adshift.trackEvent(' App_Install ');
+
+      expect(refused, failsWith(AdshiftErrorCode.invalidArgument));
+      expect(refused.error!.message, 'reserved');
+      expect(h.host.argumentsOf('trackEvent').map((call) => call.first), [
+        'app_open',
+        ' App_Install ',
+      ]);
     });
 
     test('names the value that was refused', () async {
@@ -418,41 +387,20 @@ void main() {
       expect(await adRevenue(h, currency: 'USD'), succeeds);
     });
 
-    test('warns in debug builds when ad revenue is above the recorded '
-        'maximum', () async {
+    test('passes on ad revenue of any amount, without a warning', () async {
       final h = Harness();
       await h.initializeAndStart();
 
       expect(await adRevenue(h, revenue: 15), succeeds);
+      expect(await adRevenue(h, currency: 'KRW', revenue: 12000), succeeds);
 
-      expect(h.logs.single, contains('revenue above 10 is not recorded'));
-      // The value still reaches the SDK: the plugin does not decide what is
-      // tracked.
-      final sent = h.host.argumentsOf('logAdRevenue').single.single;
-      expect((sent as AdRevenueMessage).revenue, 15);
-
-      h.logs.clear();
-      await adRevenue(h, revenue: 10);
       expect(h.logs, isEmpty);
-    });
-
-    test('warns about a large amount in another currency on Android '
-        'only', () async {
-      addTearDown(() => debugDefaultTargetPlatformOverride = null);
-
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      final ios = Harness();
-      await ios.initializeAndStart();
-      await adRevenue(ios, currency: 'KRW', revenue: 50);
-      expect(ios.logs, isEmpty);
-      await adRevenue(ios, currency: 'usd', revenue: 50);
-      expect(ios.logs.single, contains('revenue above 10 is not recorded'));
-
-      debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      final android = Harness();
-      await android.initializeAndStart();
-      await adRevenue(android, currency: 'KRW', revenue: 50);
-      expect(android.logs.single, contains('revenue above 10 is not recorded'));
+      expect(
+        h.host
+            .argumentsOf('logAdRevenue')
+            .map((call) => (call.single as AdRevenueMessage).revenue),
+        [15, 12000],
+      );
     });
   });
 }

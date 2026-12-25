@@ -68,6 +68,10 @@ class FakeHost extends AdshiftHostApi {
       _done('setCustomerUserId', [userId]);
 
   @override
+  Future<void> setPartnerUserId(String partner, String? userId) =>
+      _done('setPartnerUserId', [partner, userId]);
+
+  @override
   Future<void> setDebugEnabled(bool enabled) =>
       _done('setDebugEnabled', [enabled]);
 
@@ -123,6 +127,9 @@ class FakeHost extends AdshiftHostApi {
   @override
   Future<ErrorMessage?> logAdRevenue(AdRevenueMessage data) =>
       _answer('logAdRevenue', [data], onTrack);
+
+  @override
+  Future<void> logSession() => _done('logSession');
 
   @override
   Future<String?> getAdShiftDeviceId() =>

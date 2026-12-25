@@ -2,7 +2,7 @@
 // `native_sdk.json`.
 
 /// Version of the AdShift Android SDK.
-const String androidSdkVersion = '4.2.0';
+const String androidSdkVersion = '5.0.0';
 
 /// Version of the AdShift iOS SDK.
-const String iosSdkVersion = '3.1.1';
+const String iosSdkVersion = '4.0.0';

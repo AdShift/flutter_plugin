@@ -45,6 +45,22 @@ void main() {
     expect(seen, hasLength(1));
   });
 
+  test('reports an emitted error to the onError of the config', () {
+    const rejected = AdshiftError(AdshiftErrorCode.invalidApiKey, 'rejected');
+    final seen = <AdshiftError>[];
+
+    fake.emitError(rejected);
+    expect(seen, isEmpty);
+
+    fake.initialize(AdshiftConfig(apiKey: 'k', onError: seen.add));
+    fake.emitError(rejected);
+    expect(seen, [same(rejected)]);
+
+    fake.reset();
+    fake.emitError(rejected);
+    expect(seen, hasLength(1));
+  });
+
   test('answers the rest of the API with usable defaults', () async {
     expect((await fake.trackEvent('e')).success, isTrue);
     expect(
@@ -105,6 +121,7 @@ void main() {
     fake
       ..initialize(config)
       ..setCustomerUserId('user-1')
+      ..setPartnerUserId('partner_name', 'id-1')
       ..setDebugEnabled(true)
       ..setAppOpenDebounceMs(5000)
       ..setBrandedDomains(['links.example.com'])
@@ -137,6 +154,7 @@ void main() {
     await fake.getAdShiftDeviceId();
     await fake.handleDeepLink(url);
     await fake.handlePushNotification({'as_push_link': 'x'});
+    fake.logSession();
     fake.stop();
 
     expect(
@@ -144,6 +162,7 @@ void main() {
       {
         'initialize': {'config': config},
         'setCustomerUserId': {'userId': 'user-1'},
+        'setPartnerUserId': {'partner': 'partner_name', 'userId': 'id-1'},
         'setDebugEnabled': {'enabled': true},
         'setAppOpenDebounceMs': {'ms': 5000},
         'setBrandedDomains': {
@@ -187,15 +206,16 @@ void main() {
         'handlePushNotification': {
           'payload': {'as_push_link': 'x'},
         },
+        'logSession': <String, Object?>{},
         'stop': <String, Object?>{},
       },
     );
     expect(fake.calls.map((call) => call.method).take(3), [
       'initialize',
       'setCustomerUserId',
-      'setDebugEnabled',
+      'setPartnerUserId',
     ]);
-    expect(fake.calls, hasLength(24));
+    expect(fake.calls, hasLength(26));
     expect('${fake.calls.last}', 'AdshiftFakeCall(stop, {})');
   });
 

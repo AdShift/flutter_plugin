@@ -8,6 +8,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.shadows.ShadowLog
 
 class InitializeTest : BridgeTest() {
 
@@ -64,6 +65,51 @@ class InitializeTest : BridgeTest() {
         assertTrue("named after an intent was forwarded: ${sdk.calls}", wrapper < forwardIndex())
         assertTrue("named after start: ${sdk.calls}", wrapper < sdk.calls.indexOf("start"))
         verify { AdShiftLib.setWrapper("flutter") }
+    }
+
+    @Test
+    fun `keeps the first api key of the process and says once that another is ignored`() {
+        val host = Host()
+        host.initialize()
+
+        assertNull(host.initialize(options().copy(apiKey = "another-key")))
+        assertNull(host.initialize(options().copy(apiKey = "a-third-key")))
+        assertNull(host.initialize())
+
+        verify(exactly = 1) { AdShiftLib.initSdk(any(), API_KEY) }
+        assertEquals("sdk created", 1, sdk.count("initSdk"))
+        assertEquals(
+            listOf("initialize: another apiKey is ignored; the first one stays in use until the app restarts"),
+            ShadowLog.getLogsForTag(AdshiftBridge.TAG).map { it.msg }.filter { it.startsWith("initialize:") },
+        )
+    }
+
+    @Test
+    fun `takes the api key of the first initialize it accepts, not of one it refused`() {
+        // An engine without a screen is refused before its key is looked at.
+        BackgroundEngine().plugin.initialize(options().copy(apiKey = "a-key-from-the-background"))
+
+        assertNull(Host().initialize())
+
+        verify(exactly = 1) { AdShiftLib.initSdk(any(), API_KEY) }
+        assertEquals(emptyList<String>(), ShadowLog.getLogsForTag(AdshiftBridge.TAG).map { it.msg })
+    }
+
+    @Test
+    fun `tells the sdk that its activity is on screen`() {
+        Host().initialize()
+
+        assertEquals(1, sdk.attachedActivities.size)
+    }
+
+    @Test
+    fun `forwards links when telling the sdk about the activity fails`() {
+        every { AdShiftLib.attachActivity(any()) } throws IllegalStateException("broken")
+        val host = Host(linkIntent())
+
+        assertNull(host.initialize())
+
+        assertEquals(listOf(LINK), sdk.forwardedLinks())
     }
 
     @Test
@@ -170,15 +216,11 @@ class InitializeTest : BridgeTest() {
         val host = Host(linkIntent())
         host.initialize(options(collectOaid = true))
         val firstStart = dartCalls { host.plugin.start() }
-        sdk.startListener?.onSuccess()
-        idle()
         assertTrue("first start", firstStart.value.success)
 
         // A hot restart: the engine, its plugin instance and the Activity stay, Dart starts over.
         assertNull(host.initialize(options(collectOaid = true)))
         val secondStart = dartCalls { host.plugin.start() }
-        sdk.startListener?.onSuccess()
-        idle()
 
         assertTrue("second start", secondStart.value.success)
         assertEquals("sdk created", 1, sdk.count("initSdk"))

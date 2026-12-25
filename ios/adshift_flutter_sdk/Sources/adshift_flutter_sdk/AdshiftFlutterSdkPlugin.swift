@@ -56,6 +56,12 @@ public final class AdshiftFlutterSdkPlugin: NSObject, @preconcurrency FlutterPlu
     }
   }
 
+  func send(_ verdict: KeyStatusMessage) {
+    Task { [flutterApi] in
+      try? await flutterApi.onApiKeyVerdict(status: verdict)
+    }
+  }
+
   // MARK: - AdshiftHostApi
 
   // The calls arrive one at a time, each after the one before it has answered
@@ -69,7 +75,16 @@ public final class AdshiftFlutterSdkPlugin: NSObject, @preconcurrency FlutterPlu
       sdk.isDebug = isDebug
     }
     if !options.apiKey.isEmpty {
-      sdk.apiKey = options.apiKey
+      switch state.takeApiKey(options.apiKey) {
+      case .use:
+        sdk.apiKey = options.apiKey
+      case .keep:
+        break
+      case .keepAndWarn:
+        NSLog(
+          "[AdShiftFlutter] initialize: another apiKey is ignored; the first one stays in use until the app restarts"
+        )
+      }
     }
     if let debounce = options.appOpenDebounceMs.flatMap(BridgeRules.milliseconds) {
       sdk.appOpenDebounceMs = debounce
@@ -99,14 +114,18 @@ public final class AdshiftFlutterSdkPlugin: NSObject, @preconcurrency FlutterPlu
   }
 
   /// Answers when the SDK has started or refused to: the SDK starts in a task
-  /// of its own, and a `stop` made right after must find it started.
+  /// of its own, and a `stop` made right after must find it started. The SDK
+  /// does not wait for the server, whose answer on the API key comes later.
   func start() async -> StartMessage {
     if let refusal {
       return StartMessage(success: false, error: refusal)
     }
+    let knownKeyStatus = state.keyStatus
     return await withCheckedContinuation { continuation in
       Adshift.shared.start { response, error in
-        continuation.resume(returning: StartMessage(response: response, error: error))
+        continuation.resume(
+          returning: StartMessage(
+            response: response, error: error, knownKeyStatus: knownKeyStatus))
       }
     }
   }
@@ -115,8 +134,17 @@ public final class AdshiftFlutterSdkPlugin: NSObject, @preconcurrency FlutterPlu
     sdk?.stop()
   }
 
+  func logSession() {
+    sdk?.logSession()
+  }
+
   func setCustomerUserId(userId: String) {
     sdk?.setCustomerUserId(userId)
+  }
+
+  /// A `nil` or empty `userId` removes the partner's ID.
+  func setPartnerUserId(partner: String, userId: String?) {
+    sdk?.setPartnerUserId(partner: partner, userId: userId)
   }
 
   func setDebugEnabled(enabled: Bool) {

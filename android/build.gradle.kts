@@ -75,7 +75,7 @@ kotlin {
 
 dependencies {
     // Exact pin, raised with each plugin release; see native_sdk.json.
-    implementation("com.adshift:android-sdk:4.2.0")
+    implementation("com.adshift:android-sdk:5.0.0")
     // The bridge is written with coroutines. This is the version Flutter's own Android code
     // brings, so it raises nothing in the app; a newer one in the app wins.
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.1")

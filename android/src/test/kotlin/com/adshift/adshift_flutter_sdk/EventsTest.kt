@@ -53,6 +53,48 @@ class EventsTest : BridgeTest() {
     }
 
     @Test
+    fun `reports an event under the name of the install as a refused argument`() {
+        val answer = dartCalls { host.plugin.trackEvent(" App_Install ", emptyMap()) }
+        sdk.trackListener?.onError(SdkErrorCode.RESERVED_EVENT_NAME, "Event name reserved for the SDK: App_Install")
+        idle()
+
+        assertEquals(ErrorCodeMessage.INVALID_ARGUMENT, answer.value?.code)
+        assertEquals("52", answer.value?.nativeCode)
+        verify { AdShiftLib.trackEvent(" App_Install ", emptyMap(), any()) }
+    }
+
+    @Test
+    fun `answers a session of the app's own that the sdk did not send without an error`() {
+        for (name in listOf("app_open", " APP_Open ")) {
+            val answer = dartCalls { host.plugin.trackEvent(name, mapOf("screen" to "home")) }
+            sdk.trackListener?.onError(SdkErrorCode.RESERVED_EVENT_NAME, "No session sent: the app is not on screen")
+            idle()
+
+            assertNull(name, answer.value)
+        }
+        verify { AdShiftLib.trackEvent("app_open", mapOf("screen" to "home"), any()) }
+    }
+
+    @Test
+    fun `answers a session of the app's own on a device that opted out without an error`() {
+        // As the iOS SDK does; every other event of such a device is answered with the opt-out.
+        val answer = dartCalls { host.plugin.trackEvent("app_open", emptyMap()) }
+        sdk.trackListener?.onError(SdkErrorCode.OPTED_OUT, "Device opted out of tracking")
+        idle()
+
+        assertNull(answer.value)
+    }
+
+    @Test
+    fun `reports any other refusal of a session of the app's own`() {
+        val answer = dartCalls { host.plugin.trackEvent("app_open", emptyMap()) }
+        sdk.trackListener?.onError(SdkErrorCode.QUEUE_FULL, "Event queue full")
+        idle()
+
+        assertEquals(ErrorCodeMessage.QUEUE_FULL, answer.value?.code)
+    }
+
+    @Test
     fun `refuses an event before initialize`() {
         killProcess()
 
@@ -141,6 +183,8 @@ class EventsTest : BridgeTest() {
     @Test
     fun `passes identity and settings to the sdk`() {
         host.plugin.setCustomerUserId("user-1")
+        host.plugin.setPartnerUserId("partner_a", "id-1")
+        host.plugin.setPartnerUserId("partner_b", null)
         host.plugin.setDebugEnabled(false)
         host.plugin.setAppOpenDebounceMs(1_500)
         host.plugin.setBrandedDomains(listOf("go.example.com", ""))
@@ -149,6 +193,8 @@ class EventsTest : BridgeTest() {
         idle()
 
         verify { AdShiftLib.setCustomerUserId("user-1") }
+        verify { AdShiftLib.setPartnerUserId("partner_a", "id-1") }
+        verify { AdShiftLib.setPartnerUserId("partner_b", null) }
         verify { AdShiftLib.setDebugLog(false) }
         verify { AdShiftLib.setAppOpenDebounceMs(1_500L) }
         verify { AdShiftLib.setBrandedDomains(listOf("go.example.com")) }
@@ -172,6 +218,7 @@ class EventsTest : BridgeTest() {
         val plugin = Host().plugin
 
         plugin.setCustomerUserId("user-1")
+        plugin.setPartnerUserId("partner_a", "id-1")
         plugin.setThirdPartySharing(true)
         plugin.addPushNotificationDeepLinkPath(listOf("data", "link"))
         idle()

@@ -48,7 +48,7 @@ class _ExampleAppState extends State<ExampleApp> {
     // With a consent platform, set the consent before start().
     _adshift.setConsentData(const AdshiftConsent.forNonGDPRUser());
 
-    // Not awaited: the first frame must not wait for start().
+    // Not awaited: nothing here has to wait for start().
     _start();
   }
 
@@ -104,6 +104,15 @@ class _ExampleAppState extends State<ExampleApp> {
       () {
         _adshift.stop();
         _add('stopped');
+      },
+    ),
+    (
+      'Log session',
+      () {
+        // For an app that goes on working after the user has left the
+        // screen. Within ten seconds of the last session nothing is recorded.
+        _adshift.logSession();
+        _add('session reported');
       },
     ),
     (

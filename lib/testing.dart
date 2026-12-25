@@ -35,8 +35,8 @@ final class AdshiftFakeCall {
 }
 
 /// An [Adshift] that calls no native code. It records every call, answers
-/// with the values set on it, and delivers the deep links a test emits. It
-/// checks no arguments and holds no calls back until [start].
+/// with the values set on it, and delivers the deep links and the errors a
+/// test emits. It checks no arguments.
 final class AdshiftFake implements Adshift {
   static const _defaultStartResult = AdshiftStartResult.success(
     apiKeyValidationStatus: AdshiftApiKeyValidationStatus.pending,
@@ -70,6 +70,7 @@ final class AdshiftFake implements Adshift {
 
   StreamController<AdshiftDeepLink> _deepLinks = _newDeepLinks();
   bool _started = false;
+  AdshiftConfig? _config;
 
   static StreamController<AdshiftDeepLink> _newDeepLinks() =>
       StreamController<AdshiftDeepLink>.broadcast(sync: true);
@@ -77,12 +78,18 @@ final class AdshiftFake implements Adshift {
   /// Delivers [link] to the current [onDeepLink] listeners, before returning.
   void emitDeepLink(AdshiftDeepLink link) => _deepLinks.add(link);
 
+  /// Reports [error] to the `onError` of the config given to [initialize],
+  /// before returning: the way the SDK reports what has no result, such as an
+  /// API key the server rejected.
+  void emitError(AdshiftError error) => _config?.onError?.call(error);
+
   /// Returns the fake to its state at creation: no listeners, not started, no
   /// recorded calls, the default answers.
   void reset() {
     unawaited(_deepLinks.close());
     _deepLinks = _newDeepLinks();
     _started = false;
+    _config = null;
     calls.clear();
     startResult = _defaultStartResult;
     trackingResult = const AdshiftResult.success();
@@ -95,8 +102,10 @@ final class AdshiftFake implements Adshift {
       calls.add(AdshiftFakeCall(method, arguments));
 
   @override
-  void initialize(AdshiftConfig config) =>
-      _record('initialize', {'config': config});
+  void initialize(AdshiftConfig config) {
+    _record('initialize', {'config': config});
+    _config = config;
+  }
 
   @override
   Future<AdshiftStartResult> start() async {
@@ -112,6 +121,9 @@ final class AdshiftFake implements Adshift {
   }
 
   @override
+  void logSession() => _record('logSession');
+
+  @override
   bool get isStarted => _started;
 
   @override
@@ -123,6 +135,10 @@ final class AdshiftFake implements Adshift {
   @override
   void setCustomerUserId(String userId) =>
       _record('setCustomerUserId', {'userId': userId});
+
+  @override
+  void setPartnerUserId(String partner, String? userId) =>
+      _record('setPartnerUserId', {'partner': partner, 'userId': userId});
 
   @override
   void setDebugEnabled(bool enabled) =>

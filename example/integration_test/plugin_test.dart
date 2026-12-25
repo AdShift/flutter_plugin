@@ -26,6 +26,9 @@ void main() {
         ),
       );
       adshift.setCustomerUserId('user-1');
+      // Kept by the SDK between launches, so it is removed again.
+      adshift.setPartnerUserId('partner_name', 'partner-user-1');
+      adshift.setPartnerUserId('partner_name', null);
       adshift.setConsentData(
         const AdshiftConsent.forGDPRUser(
           hasConsentForDataUsage: true,
@@ -58,6 +61,14 @@ void main() {
         await adshift.handlePushNotification({'title': 'no link here'}),
         isFalse,
       );
+
+      // The SDK's own event names: the install is refused, a session is not
+      // recorded before start(), and neither is an error of the bridge.
+      final install = await adshift.trackEvent(' App_Install ');
+      expect(install.error?.code, AdshiftErrorCode.invalidArgument);
+      expect((await adshift.trackEvent('app_open')).success, isTrue);
+      adshift.logSession();
+      await tester.pump(const Duration(milliseconds: 500));
       expect(adshift.isStarted, isFalse);
       expect(errors, isEmpty);
     },

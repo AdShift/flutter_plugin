@@ -16,10 +16,16 @@ final class BridgeState {
   static let shared = BridgeState()
 
   private(set) var isInitialized = false
+  private var apiKey = ProcessKey()
   private var pushPaths: Set<[String]> = []
   private var links = LinkGate<SystemLink>()
   private var results = ResultBuffer<DeepLinkMessage>()
   private weak var listener: AdshiftFlutterSdkPlugin?
+
+  /// The server's latest answer on the API key; `nil` while there is none.
+  private(set) var keyStatus: KeyStatusMessage?
+  /// Whether `keyStatus` still has to reach the Dart side.
+  private var owesKeyStatus = false
 
   private init() {}
 
@@ -39,8 +45,19 @@ final class BridgeState {
         results.add(message, isDeferred: message.isDeferred)
         sendResults()
       }
+      // Registering asks the server nothing: the listener only hears the answer.
+      Adshift.shared.onAPIKeyVerdict { [self] verdict in
+        keyStatus = verdict == .valid ? .valid : .invalid
+        owesKeyStatus = true
+        sendResults()
+      }
     }
     links.open(forwardsSystemLinks: forwardsSystemLinks, at: now).forEach(forward)
+  }
+
+  /// Whether the SDK is to be given `key`: only the first key of the process is.
+  func takeApiKey(_ key: String) -> ProcessKey.Answer {
+    apiKey.take(key)
   }
 
   /// The SDK appends every path it is given, so each distinct one is passed once.
@@ -103,6 +120,10 @@ final class BridgeState {
 
   private func sendResults() {
     guard let listener else { return }
+    if owesKeyStatus, let keyStatus {
+      owesKeyStatus = false
+      listener.send(keyStatus)
+    }
     results.takeAll().forEach(listener.send)
   }
 }

@@ -25,6 +25,7 @@ Official AdShift SDK for Flutter. One Dart API over the native [iOS SDK](https:/
 - [Platform Setup](#platform-setup)
 - [Store Privacy Declarations](#store-privacy-declarations)
 - [Testing](#testing)
+- [Upgrading from 2.x](#upgrading-from-2x)
 - [Upgrading from 1.x](#upgrading-from-1x)
 - [Example App](#example-app)
 - [Troubleshooting](#troubleshooting)
@@ -49,6 +50,7 @@ Each plugin release pins exact native SDK versions and brings them with it. Do n
 
 | Plugin | Android SDK | iOS SDK |
 |---|---|---|
+| 3.0.x | `com.adshift:android-sdk:5.0.0` | `AdshiftSDK 4.0.0` |
 | 2.0.x | `com.adshift:android-sdk:4.2.0` | `AdshiftSDK 3.1.1` |
 
 ---
@@ -106,8 +108,8 @@ void main() {
   // 3. Consent, on every launch, before start().
   adshift.setConsentData(const AdshiftConsent.forNonGDPRUser());
 
-  // 4. Start. Not awaited: on Android the answer can take up to 5 seconds,
-  //    and the first frame must not wait for it.
+  // 4. Start, on every launch. It answers as soon as the SDK has started on
+  //    the device; nothing here has to wait for it.
   unawaited(startAdshift());
 
   runApp(const MyApp());
@@ -119,7 +121,7 @@ Future<void> startAdshift() async {
 }
 ```
 
-Track from anywhere in the app. Calls made before `start()` has answered wait for it and are sent in order:
+Track from anywhere in the app. An event tracked before `start()` is kept by the SDK and sent once `start()` is called:
 
 ```dart
 final result = await Adshift.instance.trackEvent(
@@ -144,7 +146,7 @@ No call throws, and no returned `Future` completes with an error. You need no `t
 | `trackEvent()`, `trackPurchase()`, `logAdRevenue()` | `AdshiftResult`: `success`, `error` |
 | Everything else | The call is skipped and reported to `AdshiftConfig.onError`; where it returns a value, that is `null` or `false` |
 
-`onError` also receives a `start()` the SDK answered with a failure, such as a rejected key or a device with tracking turned off. A failed `start()` is always in its result, so read it there. In debug builds every report is also printed with the prefix `[AdShift]`; in release builds `onError` is the only place it shows, so register it. Before `initialize()` there is no `onError` yet: a refused call is only printed, in debug builds.
+`onError` also receives a `start()` the SDK answered with a failure, such as a device with tracking turned off; a failed `start()` is always in its result, so read it there. An API key the server rejected arrives through `onError` only, after `start()` has answered. In debug builds every report is also printed with the prefix `[AdShift]`; in release builds `onError` is the only place it shows, so register it. Before `initialize()` there is no `onError` yet: a refused call is only printed, in debug builds.
 
 ```dart
 Adshift.instance.initialize(
@@ -163,9 +165,9 @@ Every problem is an `AdshiftError`: `code`, a `message` for your logs, and `nati
 |---|---|---|
 | `NOT_INITIALIZED` (`notInitialized`) | `initialize()` has not been called, was refused, or the call came from [another Flutter engine](#one-engine) | Call `initialize()` first, with a valid config, from the app's main isolate |
 | `NOT_STARTED` (`notStarted`) | `stop()` was called | Call `start()`. The declined call is not sent later |
-| `INVALID_API_KEY` (`invalidApiKey`) | The API key was rejected. Android answers `start()` with it; on iOS a rejected key is usually not reported to the app | Use the key of this platform's app from the dashboard. Nothing is reported until then |
+| `INVALID_API_KEY` (`invalidApiKey`) | The server rejected the API key. It arrives through `onError`, on both platforms | Use the key of this platform's app from the dashboard. Nothing is reported until then |
 | `OPTED_OUT` (`optedOut`) | Tracking is turned off for this device | Nothing. It is not a mistake in your code and retrying does not change it |
-| `QUEUE_FULL` (`queueFull`) | More than 100 tracking calls are waiting for `start()` | Call `start()` on every launch. The declined call is dropped |
+| `QUEUE_FULL` (`queueFull`) | The SDK could not take the event into its queue. Rare: a full queue normally drops its oldest event instead | Call `start()` on every launch, so events are sent. The declined call is dropped |
 | `INVALID_ARGUMENT` (`invalidArgument`) | An argument failed validation | Fix the call; `message` names the argument |
 | `UNKNOWN` (`unknown`) | Anything else | Send us `nativeCode` and `nativeDomain` |
 
@@ -176,6 +178,8 @@ Every problem is an `AdshiftError`: `code`, a `message` for your logs, and `nati
 ### `initialize(config)`
 
 Sets the SDK up. Call it once, as early as possible; the first config is kept and later calls are ignored. See [`AdshiftConfig`](#adshiftconfig) for every option.
+
+The API key of the first `initialize()` stays in use until the app restarts. A hot restart with another key keeps the first one.
 
 A config the plugin cannot use (a blank `apiKey`, a negative `appOpenDebounceMs` or `attTimeoutMs`, a blank entry in `brandedDomains` or `pushDeepLinkPaths`) is reported to `onError` as `INVALID_ARGUMENT` and leaves the SDK uninitialized; `start()` then answers with the same error.
 
@@ -190,18 +194,33 @@ result.error; // AdshiftError when it did not
 result.apiKeyValidationStatus; // pending, valid, invalid, or null
 ```
 
-- **Do not await it before the first frame.** On Android the answer can take up to 5 seconds.
-- **A rejected API key shows differently on each platform.** On Android `start()` fails with `INVALID_API_KEY` within about 5 seconds. On iOS `start()` usually answers `pending`, so a rejected key is usually not reported to the app: turn on `isDebug` and check the SDK's log while integrating. When it is reported, `apiKeyValidationStatus` is `invalid` and `onError` receives `INVALID_API_KEY`. `pending` needs no action.
+- **It answers as soon as the SDK has started on the device**, on both platforms, without waiting for the server. `apiKeyValidationStatus` is what the SDK knows about the key at that moment: usually `pending`, which needs no action, and `valid` when the key was accepted within the last day.
+- **A rejected API key is reported to `onError` as `INVALID_API_KEY`**, on both platforms, once the server has answered. `start()` itself still answers success: register `onError` to learn of it.
 - A device with tracking turned off answers `OPTED_OUT`.
 - Before `initialize()` it answers `NOT_INITIALIZED`. Called again while started, it answers success at once.
 - On iOS `start()` does not wait for the App Tracking Transparency answer. With `waitForATTBeforeStart` the first events are held until the answer, at most `attTimeoutMs`.
-- **Tracking calls made between `initialize()` and a successful `start()` wait, up to 100, and are sent in order.** Their futures complete once a `start()` has finished, which is why `start()` belongs on every launch path. If the start failed for a reason a retry cannot fix (`INVALID_API_KEY`, `OPTED_OUT`, `NOT_INITIALIZED`), they answer with that error. After any other failure they wait for the next `start()`.
+- **Events tracked before `start()` are sent once it is called**, with the consent in effect at that moment. Nothing is sent without it, which is why `start()` belongs on every launch path. The SDK keeps the latest 100 events that wait to be sent.
 
 ### `stop()`
 
-Stops measurement until the next `start()`. Tracking calls made meanwhile, and calls still waiting for a start, answer `NOT_STARTED`. This is not an opt-out.
+Stops measurement until the next `start()`. Tracking calls made meanwhile answer `NOT_STARTED`. This is not an opt-out.
 
 Links keep reaching `onDeepLink` after `stop()`, so your app can still route, but their clicks are not counted, and a short link arrives without `deepLinkValue`. Settings and `refreshConsent()` keep working.
+
+### Sessions and `logSession()`
+
+The SDK records a session by itself when the app comes on screen: once after `start()`, and again whenever the user returns after `appOpenDebounceMs` or more (10 seconds by default). A launch that never shows the app, such as one for a silent push or a background task, records none.
+
+`logSession()` records one more session, which your app reports itself:
+
+```dart
+Adshift.instance.logSession();
+```
+
+- **Most apps never call it.** It is for an app that goes on working after the user has left the screen, such as a player or a tracker, and reports that use as a session.
+- **Call it from the isolate that shows your app.** Like every other call, it does nothing in [another engine](#one-engine), such as a background message handler. It works while the app is in the background, as long as its screen was not closed: on Android the plugin needs the app's Activity.
+- **Do not call it at launch.** The SDK records that session itself, and a call right after `start()` records nothing.
+- Call it after `start()`. Nothing is recorded within `appOpenDebounceMs` of the last session, the SDK's own included, nor on a first launch before the install has been recorded. The call returns nothing; after `stop()` it is reported to `onError` as `NOT_STARTED`.
 
 ### `isStarted`
 
@@ -243,7 +262,9 @@ await Adshift.instance.trackEvent('custom_event');
 
 - `values` may hold strings, numbers and booleans.
 - Success means the SDK accepted the event, not that it was delivered yet.
-- `app_install` and `app_open` are reserved: the SDK sends them itself, and passing them answers `INVALID_ARGUMENT`.
+- An event tracked before `start()` is accepted too: the SDK keeps it on the device and sends it once `start()` is called. It keeps the latest 100 events that wait, for up to 7 days; an older one is dropped without a failed call.
+- `app_install` is the SDK's own event: passing it answers `INVALID_ARGUMENT`.
+- `app_open` is a session your app reports itself, as with [`logSession()`](#sessions-and-logsession), with your `values`, and only while the app is on screen. The call answers success also when no session was recorded.
 
 ### `trackPurchase(...)` → `Future<AdshiftResult>`
 
@@ -313,8 +334,7 @@ await Adshift.instance.logAdRevenue(
 
 - `mediationNetwork` is an `AdshiftMediationNetwork`: `appLovinMax`, `googleAdMob`, `ironSource`, `chartboost`, `topOn`, `tradPlus`, `adMost`, `appodeal`, `fyber`, `unity`, `yandex`, `customMediation`, `directMonetization`, `other`.
 - `revenue` is the revenue of one impression, not an aggregate, and must be positive. `currency` is a three-letter ISO 4217 code.
-- An impression above 10 USD is not recorded; on Android the limit is 10 in whatever currency you pass. In debug builds the plugin prints a warning.
-- An impression above the limit also answers success.
+- An impression above 10 USD is sent but not counted as ad revenue: check that you pass the amount in whole units of the currency, not in micro-units.
 - The four required arguments and `adUnitId` and `precision` have parameter names of their own. Do not repeat them in `additionalParameters`. On iOS the keys `revenue`, `value` and `currency` in `additionalParameters` are ignored.
 
 ---
@@ -414,7 +434,7 @@ AppLinks().uriLinkStream.listen((uri) {
 });
 ```
 
-Use one way or the other, not both. The same tap handed over twice counts once. The URL must be absolute; anything else is reported as `INVALID_ARGUMENT`. With manual forwarding the plugin reads nothing from the Android Intent, a tapped notification included: hand its payload over with [`handlePushNotification()`](#push-notifications).
+Use one way or the other, not both. The same tap handed over twice counts once. Hand a link over as soon as your app receives it, so that it is counted with the session it opened. The URL must be absolute; anything else is reported as `INVALID_ARGUMENT`. With manual forwarding the plugin reads nothing from the Android Intent, a tapped notification included: hand its payload over with [`handlePushNotification()`](#push-notifications).
 
 ### Deferred deep links
 
@@ -579,6 +599,7 @@ These calls return nothing. A value that fails validation (a blank string, a neg
 | Call | What it does |
 |---|---|
 | `setCustomerUserId(String userId)` | Sets your own user id; see [Identity](#identity) |
+| `setPartnerUserId(String partner, String? userId)` | Passes the ID a partner's SDK gives the user; see [Partner user IDs](#partner-user-ids) |
 | `setDebugEnabled(bool enabled)` | Turns verbose SDK logging on or off |
 | `setAppOpenDebounceMs(int ms)` | Sets the debounce for automatic `app_open` events, in milliseconds |
 | `setBrandedDomains(List<String> domains)` | Sets your own link domains. Call it before `initialize()`, or use `brandedDomains` in the config: set later, they do not apply to the link that opened the app |
@@ -592,6 +613,16 @@ These calls return nothing. A value that fails validation (a blank string, a neg
 
 - **`setCustomerUserId(userId)`** — your own user id. May be called at any time; call it before `start()` to have it on the install. Set it on every launch.
 - **`getAdShiftDeviceId()`** → `Future<String?>` — the AdShift id of this device, for connecting other tools to AdShift. `null` before `initialize()`. Consent does not affect it.
+
+### Partner user IDs
+
+Some partner integrations need the ID their own SDK gives the user. If a partner's integration page asks for it, pass it with the partner name given there:
+
+```dart
+Adshift.instance.setPartnerUserId('partner_name', partnerUserId);
+```
+
+Call it on every launch, as soon as you have the ID, before or after `start()`; do not delay `start()` for it. Pass the ID again when it changes, for example after another user signs in. The SDK keeps the last one between launches; pass `null` to remove it from later events. An empty ID removes it too, so make the call once you have the ID.
 
 ---
 
@@ -697,7 +728,7 @@ Both stores ask the publisher to declare what the app collects, and that include
 
 | Your call | Apple App Privacy | Google Play Data safety |
 | --- | --- | --- |
-| `setCustomerUserId` | Identifiers → User ID | Personal info → User IDs |
+| `setCustomerUserId`, `setPartnerUserId` | Identifiers → User ID | Personal info → User IDs |
 | `trackPurchase` | Purchases → Purchase History | Financial info → Purchase history |
 | `logAdRevenue` | Usage Data → Advertising Data | App activity → Other actions |
 | `trackEvent` with your own parameters | depends on what you put in them | depends on what you put in them |
@@ -708,7 +739,8 @@ Notes that decide several rows for you:
 - **Consent gates it too.** When you report a refusal through the consent API, the advertising id is withheld; `refreshConsent()` returns `adIdentifiersAllowed` so you can see the current answer.
 - **No location permission or API is used.** The iOS SDK's privacy manifest declares Coarse Location; check your App Privacy answers against the privacy report Xcode generates.
 - **Custom event parameters are yours.** Whatever you pass to `trackEvent` is sent as you wrote it, so anything personal in there belongs in your declaration.
-- **Only a RightLink link is sent, and only its attribution parameters.** Any other key of its query stays on the device, in `params`. A URL that is not a RightLink link is not sent at all.
+- **Of a RightLink link only its attribution parameters are sent.** Any other key of its query stays on the device, in `params`.
+- **Any other link that opens the app and reaches the SDK is sent whole**, without the values of parameters named like passwords and tokens (`token`, `password`, `access_token` and similar) and without a user name and password written in the address. With automatic forwarding that is every link that opens the app; with manual forwarding, the links you pass.
 - **Everything travels over HTTPS.**
 
 Whether your app's data counts as "shared" under Google Play's definition, and whether the identifiers are used for tracking under Apple's definition, depends on your agreement with AdShift rather than on the SDK. Settle those two with us before you submit.
@@ -772,16 +804,32 @@ void main() {
 - `calls` lists every call in order, each with its `method` name and its `arguments` by parameter name.
 - `startResult`, `trackingResult`, `consentSnapshot`, `deviceId` and `pushNotificationResult` set what the fake answers.
 - `emitDeepLink(link)` delivers to the current `onDeepLink` listeners before it returns; `reset()` returns the fake to its state at creation.
-- The fake checks no arguments and holds no calls back until `start()`.
+- `emitError(error)` reports to the `onError` of the config your code passed to `initialize()`, the way the SDK reports a rejected API key: `emitError(const AdshiftError(AdshiftErrorCode.invalidApiKey, 'rejected'))`.
+- The fake checks no arguments.
+
+---
+
+## Upgrading from 2.x
+
+3.0.x is built on Android SDK 5.0.0 and iOS SDK 4.0.0. Update the dependency; an ordinary app needs no code change. What to check:
+
+- **A rejected API key arrives through `onError`**, as `INVALID_API_KEY`, on both platforms. `start()` answers at once and, on Android, no longer fails with it: code that read the rejection from the result of `start()` reads it from `onError` now.
+- **Tracking calls no longer wait for `start()`.** They complete at once and the SDK keeps the event until `start()` is called: the latest 100, where 2.x answered `QUEUE_FULL` to the 101st call. If your app waits for consent before `start()`, do not track before it: what was tracked earlier is sent once you start.
+- **A session is recorded when the app comes on screen, not at `start()`.** A launch in the background records none, so sessions, active users and retention can go down for an app that often starts in the background. An app that goes on working after the user has left the screen can report a session itself with [`logSession()`](#sessions-and-logsession).
+- **`trackEvent('app_open')` is a session now**, with the interval of `appOpenDebounceMs`; in 2.x the call was refused. `app_install` is still refused.
+- **A link that is not a RightLink link is sent to AdShift** when it opens the app, without the values of password and token parameters. If your store privacy answers say that such links do not leave the device, update them; see [Store Privacy Declarations](#store-privacy-declarations).
+- **A class of your own that implements `Adshift`** needs the new `logSession()` and `setPartnerUserId()`. `AdshiftFake` has both.
+
+The [changelog](CHANGELOG.md) lists every change.
 
 ---
 
 ## Upgrading from 1.x
 
-2.0.x is built on Android SDK 4.2.0 and iOS SDK 3.1.1 and is not source-compatible with 1.x. The changes that matter:
+2.0 was not source-compatible with 1.x. Coming from 1.x, these changes matter as well:
 
 - **New names.** `AdshiftFlutterSdk.instance` is now `Adshift.instance`, `onDeepLinkReceived` is `onDeepLink`, and `isStarted` is a getter.
-- **Results instead of exceptions.** Nothing throws. `start()` and the tracking calls return a result, the other calls return nothing (drop their `await`), and every other problem goes to `onError`. Do not await `start()` before the first frame. See [Results Instead of Exceptions](#results-instead-of-exceptions).
+- **Results instead of exceptions.** Nothing throws. `start()` and the tracking calls return a result, the other calls return nothing (drop their `await`), and every other problem goes to `onError`. See [Results Instead of Exceptions](#results-instead-of-exceptions).
 - **`handleDeepLink()` answers through the stream.** It returns nothing; the result arrives at `onDeepLink`.
 - **Navigate only on `found`.** Only a RightLink link is `found`. Any other URL, your app's own links included, comes back `notFound` with the URL in `deepLink`. Declare your own link domains in `brandedDomains`.
 - **Links are forwarded automatically.** Remove the code that passed incoming URLs to `handleDeepLink()`, or keep it and set `autoHandleDeepLinks: false`.
@@ -822,11 +870,9 @@ The example calls the main parts of the plugin and prints what comes back. It ru
 
 **Nothing happens in a background message handler** — it runs in another Flutter engine, where the plugin does nothing; see [One engine](#one-engine).
 
-**`await trackEvent(...)` never completes** — the call is waiting for `start()`. Call `start()` on every launch path, and do not await a tracking call before it.
-
 **The first events on iOS arrive late** — `waitForATTBeforeStart: true` without an ATT prompt holds them for `attTimeoutMs`. Set the option only when your app shows the prompt.
 
-**Events are not sent** — check that `start()` answered `success: true`, register `onError`, and turn on `isDebug` to read the SDK's logs (Logcat tags `AdShiftSDK` and `AdShiftFlutter` on Android, the Xcode console on iOS). On Android a rejected API key fails `start()` with `INVALID_API_KEY`; on iOS it is usually not reported to the app and shows only in the SDK's log. iOS and Android have separate keys.
+**Events are not sent** — check that `start()` is called on every launch path and answered `success: true`: events tracked before it wait on the device. Register `onError`, where a rejected API key arrives as `INVALID_API_KEY`; iOS and Android have separate keys. After changing `apiKey`, restart the app: a hot restart keeps the first key. Turn on `isDebug` to read the SDK's logs (Logcat tags `AdShiftSDK` and `AdShiftFlutter` on Android, the Xcode console on iOS).
 
 ---
 

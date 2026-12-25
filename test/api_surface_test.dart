@@ -35,9 +35,11 @@ const adshiftMembers = [
   'void initialize(AdshiftConfig config)',
   'Future<AdshiftStartResult> start()',
   'void stop()',
+  'void logSession()',
   'bool get isStarted',
   'AdshiftInfo getInfo()',
   'void setCustomerUserId(String userId)',
+  'void setPartnerUserId(String partner, String? userId)',
   'void setDebugEnabled(bool enabled)',
   'void setAppOpenDebounceMs(int ms)',
   'void setBrandedDomains(List<String> domains)',
@@ -75,6 +77,7 @@ const fakeOnlyMembers = [
   'bool pushNotificationResult',
   'final List<AdshiftFakeCall> calls',
   'void emitDeepLink(AdshiftDeepLink link)',
+  'void emitError(AdshiftError error)',
   'void reset()',
 ];
 

@@ -286,19 +286,45 @@ void main() {
       expect(h.host.count('start'), 0);
     });
 
-    test('ends the tracking calls that were waiting', () async {
+    test('answers its tracking calls NOT_INITIALIZED', () async {
       final h = Harness();
       h.host.onInitialize = () async => notOwner();
+      h.host.onTrack = () async => notOwner();
 
       h.adshift.initialize(h.config);
-      final waiting = h.adshift.trackEvent('e');
+      // Made before the platform answered: the platform refuses it itself.
+      final early = h.adshift.trackEvent('e');
 
-      expect(await waiting, failsWith(AdshiftErrorCode.notInitialized));
+      expect(await early, failsWith(AdshiftErrorCode.notInitialized));
       expect(
         await h.adshift.trackEvent('later'),
         failsWith(AdshiftErrorCode.notInitialized),
       );
-      expect(h.host.count('trackEvent'), 0);
+      expect(h.host.argumentsOf('trackEvent').map((call) => call.first), ['e']);
+    });
+
+    test('keeps a setting made while the platform was still answering the '
+        'initialize it refused', () async {
+      final h = Harness();
+      h.adshift.setCustomerUserId('user-1');
+      h.host.onInitialize = () async => notOwner();
+
+      h.adshift.initialize(h.config);
+      // Made before the refusal arrives; it must not be lost with it.
+      h.adshift
+        ..setCustomerUserId('user-2')
+        ..addPushNotificationDeepLinkPath(['data', 'link']);
+      await settle();
+
+      h.host.onInitialize = () async => null;
+      await h.initialize();
+
+      expect(h.host.argumentsOf('setCustomerUserId').last, ['user-2']);
+      final accepted =
+          h.host.argumentsOf('initialize').last.single as InitializeMessage;
+      expect(accepted.pushDeepLinkPaths, [
+        ['data', 'link'],
+      ]);
     });
 
     test('keeps earlier settings for an initialize that is accepted', () async {
@@ -607,6 +633,133 @@ void main() {
     );
   });
 
+  group('the API key verdict', () {
+    test('reports a key the server rejects after start() answered', () async {
+      final h = Harness();
+      await h.initializeAndStart();
+      expect(h.errors, isEmpty);
+
+      h.keyVerdict(KeyStatusMessage.invalid);
+      h.keyVerdict(KeyStatusMessage.invalid);
+
+      expect(h.errorCodes, [AdshiftErrorCode.invalidApiKey]);
+      // The SDK stays started; it is the server that takes no data.
+      expect(h.adshift.isStarted, isTrue);
+    });
+
+    test('reports nothing for a key the server accepts', () async {
+      final h = Harness();
+      await h.initializeAndStart();
+
+      h.keyVerdict(KeyStatusMessage.valid);
+
+      expect(h.errors, isEmpty);
+    });
+
+    test('reports once a rejection start() already knew of', () async {
+      final h = Harness();
+      h.host.onStart = () async =>
+          StartMessage(success: true, keyStatus: KeyStatusMessage.invalid);
+      await h.initialize();
+
+      await h.adshift.start();
+      h.keyVerdict(KeyStatusMessage.invalid);
+
+      expect(h.errorCodes, [AdshiftErrorCode.invalidApiKey]);
+    });
+
+    test('reports a key rejected again after it was accepted', () async {
+      final h = Harness();
+      await h.initializeAndStart();
+
+      h.keyVerdict(KeyStatusMessage.invalid);
+      h.keyVerdict(KeyStatusMessage.valid);
+      h.keyVerdict(KeyStatusMessage.invalid);
+
+      expect(h.errorCodes, [
+        AdshiftErrorCode.invalidApiKey,
+        AdshiftErrorCode.invalidApiKey,
+      ]);
+    });
+
+    test('reports the rejection again at a start() after stop()', () async {
+      final h = Harness();
+      h.host.onStart = () async =>
+          StartMessage(success: true, keyStatus: KeyStatusMessage.invalid);
+      await h.initialize();
+
+      await h.adshift.start();
+      h.adshift.stop();
+      await h.adshift.start();
+
+      expect(h.errorCodes, [
+        AdshiftErrorCode.invalidApiKey,
+        AdshiftErrorCode.invalidApiKey,
+      ]);
+    });
+
+    test('survives an onError that throws at the verdict', () async {
+      final h = Harness();
+      await h.initialize(
+        AdshiftConfig(
+          apiKey: 'key-123',
+          onError: (_) => throw StateError('handler failure'),
+        ),
+      );
+      await h.adshift.start();
+
+      h.keyVerdict(KeyStatusMessage.invalid);
+
+      expect(h.logs.last, contains('handler failure'));
+    });
+  });
+
+  group('logSession', () {
+    test('is skipped before initialize', () {
+      final h = Harness();
+
+      h.adshift.logSession();
+
+      expect(h.host.calls, isEmpty);
+      expect(h.logs.single, contains('NOT_INITIALIZED'));
+    });
+
+    test('reaches the SDK before and after start()', () async {
+      final h = Harness();
+      await h.initialize();
+
+      // Whether a session is recorded now is the SDK's to decide.
+      h.adshift.logSession();
+      await h.adshift.start();
+      h.adshift.logSession();
+
+      expect(h.host.count('logSession'), 2);
+      expect(h.errors, isEmpty);
+    });
+
+    test('is skipped and reported after stop()', () async {
+      final h = Harness();
+      await h.initializeAndStart();
+      h.adshift.stop();
+
+      h.adshift.logSession();
+
+      expect(h.host.count('logSession'), 0);
+      expect(h.errorCodes, [AdshiftErrorCode.notStarted]);
+    });
+
+    test('reports a platform failure instead of throwing', () async {
+      final h = Harness();
+      await h.initializeAndStart();
+      h.host.failure = PlatformException(code: 'E', message: 'lost');
+
+      h.adshift.logSession();
+      await settle();
+
+      expect(h.errorCodes, [AdshiftErrorCode.unknown]);
+    });
+  });
+
   group('stop and isStarted', () {
     test('stop() before initialize is skipped without throwing', () {
       final h = Harness();
@@ -752,6 +905,69 @@ void main() {
       expect(h.host.argumentsOf('setCustomerUserId'), [
         ['user-3'],
       ]);
+    });
+
+    test('keep the last ID of each partner set before initialize, a removal '
+        'too, and pass them on before start()', () async {
+      final h = Harness();
+
+      h.adshift
+        ..setPartnerUserId('partner_a', 'id-1')
+        ..setPartnerUserId('partner_b', 'id-2')
+        ..setPartnerUserId(' partner_a ', 'id-3')
+        ..setPartnerUserId('partner_b', null)
+        ..setPartnerUserId('partner_c', '');
+      expect(h.host.calls, isEmpty);
+
+      await h.initialize();
+      await h.adshift.start();
+
+      expect(h.host.argumentsOf('setPartnerUserId'), [
+        ['partner_a', 'id-3'],
+        ['partner_b', null],
+        ['partner_c', ''],
+      ]);
+      expect(
+        h.host.methods.indexOf('setPartnerUserId'),
+        lessThan(h.host.methods.indexOf('start')),
+      );
+      expect(h.errors, isEmpty);
+    });
+
+    test('pass a partner user ID straight on once initialized, also after '
+        'stop()', () async {
+      final h = Harness();
+      await h.initializeAndStart();
+
+      h.adshift.setPartnerUserId('partner_a', 'id-1');
+      h.adshift.stop();
+      h.adshift.setPartnerUserId('partner_a', null);
+
+      expect(h.host.argumentsOf('setPartnerUserId'), [
+        ['partner_a', 'id-1'],
+        ['partner_a', null],
+      ]);
+      expect(h.errors, isEmpty);
+    });
+
+    test('report a partner without a name and pass nothing on', () async {
+      final early = Harness();
+      early.adshift.setPartnerUserId(' ', 'id-1');
+      await early.initialize();
+      expect(early.host.count('setPartnerUserId'), 0);
+
+      final h = Harness();
+      await h.initialize();
+      h.adshift
+        ..setPartnerUserId('', 'id-1')
+        ..setPartnerUserId('  ', null);
+
+      expect(h.host.count('setPartnerUserId'), 0);
+      expect(h.errorCodes, [
+        AdshiftErrorCode.invalidArgument,
+        AdshiftErrorCode.invalidArgument,
+      ]);
+      expect(h.errors.first.message, contains('partner'));
     });
 
     test('report a declined call through onError', () async {
